@@ -99,6 +99,8 @@ A efectos del repo actual cuenta como GAP.
 | RAMTAS no limpiaba la pagina 3 | TEST + VICE (ROM original) | Tras el arranque 780-783 y el resto de $0300-$03FF quedaban con lo que hubiera en la RAM. tests/test_sysregs.py. |
 | Espera tras el EOI de ~0,85 s | VICE (ROM original, TOD) | `@w2b` a ~13 ms: 20 GET# a un fichero inexistente, 19,4 s -> 1,4 s. CONTINUIDAD sec. 24. |
 | KATNDLY esperaba 5 ms fijos | VICE (ROM original, TOD) + estres | Ahora espera a ver la respuesta a ATN. 200 GET#: 7,9 s -> 5,5 s (original 5,4). CONTINUIDAD sec. 25. |
+| LOAD"X",8,1 en modo directo dejaba 45/46 en $0803 | TEST + VICE (ROM original, caja negra) | `BLOAD` solo fijaba VARTAB con SA=0 y RUN de lo cargado fallaba. Ahora, en modo directo, con cualquier SA. tests/test_load_secundaria.py. CONTINUIDAD sec. 27. |
+| STOP y SCNKEY dejaban $DC00 a 0 | TEST + VICE (ROM original, caja negra) | Un programa BASIC leia el joystick del puerto 2 todo pulsado. STOP no toca el CIA1 y SCNKEY deja 127. tests/test_dc00.py. CONTINUIDAD sec. 27. |
 
 
 ## Huecos de compatibilidad encontrados en esta auditoria
