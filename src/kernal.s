@@ -2132,10 +2132,16 @@ BLOAD:  jsr BPARSE
         jsr $FFD5       ; LOAD via vector ILOAD (interceptable)
         bcc @lok
         jmp KIOERR      ; error de E/S
-@lok:   ; si SA=0 (programa BASIC), fijar VARTAB=fin y reenlazar
+@lok:   ; si SA=0 (programa BASIC), o en modo directo con cualquier SA,
+        ; fijar VARTAB=fin y reenlazar. Un C64 de serie, tras LOAD"X",8,1
+        ; en modo directo, deja 45/46 al final de lo cargado (nivel B,
+        ; issue #1). En un programa, SA<>0 sigue volviendo sin tocar nada.
         lda KSA
-        bne @lret
-        stx VARTAB      ; X/Y = fin+1 devuelto por KLOAD
+        beq @sa0
+        lda CURLIN+1
+        cmp #$FF        ; modo directo?
+        bne @lret       ; SA<>0 en un programa: volver
+@sa0:   stx VARTAB      ; X/Y = fin+1 devuelto por KLOAD
         sty VARTAB+1
         ; Guarda: si la carga relocalizada dejo menos de 2 bytes (longitud =
         ; VARTAB-TXTTAB < 2), el area de programa puede no tener un terminador
