@@ -1443,3 +1443,32 @@ Resultado (26 oct): 17 de 17, con 20 GET# a un fichero inexistente en 0,9 s y
 (f980d8e) y la ROM anterior de la 1541: 13 de 17. Fallan DEVICE NOT PRESENT
 (OPEN vuelve a READY sin error), el directorio (LIST vacio), 20 GET# a un
 fichero inexistente (19,3 s) y 200 GET# (7,8 s).
+
+## 27. LOAD"X",8,1 en modo directo y $DC00 tras STOP (6 dic 2026)
+
+Dos fallos que encontro c64-tank-wars al usar estas ROMs (issues #1 y #2).
+Los valores de un C64 de serie se midieron en VICE como caja negra (nivel
+B); nadie miro el codigo de la ROM original.
+
+1. **LOAD"X",8,1 en modo directo dejaba 45/46 en $0803.** `BLOAD` solo
+   fijaba VARTAB, reenlazaba y hacia CLR con SA=0; con SA<>0 volvia sin
+   tocar nada. El autoarranque de VICE teclea `LOAD"*",8,1`, asi que RUN
+   guardaba las variables encima del programa (`?UNDEF'D STATEMENT ERROR
+   IN 180` en c64-tank-wars). Un C64 de serie deja 45/46 al final de lo
+   cargado con las dos formas (3024 con c64-tank-wars v1.3.1). Ahora, en
+   modo directo, `BLOAD` hace lo mismo con cualquier SA. En un programa,
+   un LOAD con SA<>0 sigue volviendo a la sentencia siguiente.
+   tests/test_load_secundaria.py intercepta ILOAD ($0330) para no
+   necesitar un LOAD real.
+2. **STOP y SCNKEY dejaban $DC00 a 0.** STOP seleccionaba la fila 7 para
+   leer RUN/STOP y despues dejaba todas las filas activas, igual que
+   SCNKEY al acabar. El BASIC llama a STOP entre sentencias, asi que
+   `POKE56320,255:J=PEEK(56320)` daba 0 y el joystick del puerto 2 se leia
+   todo pulsado. Un C64 de serie da 255 tras STOP, 127 en reposo y 255 con
+   ese POKE/PEEK. Ahora STOP no toca el CIA1: mira la fila 7 que el IRQ
+   ya leyo (KMATRIX+7) y devuelve Z=0 si RUN/STOP no esta pulsada. SCNKEY
+   y KSTOPRAW (el NMI) dejan $DC00 a 127. tests/test_dc00.py;
+   tests/test_stop.py sigue en verde.
+
+El comparador ciego (AUDITORIA_SIMILITUD.md) no se ha vuelto a pasar:
+necesita la ROM original.
