@@ -597,8 +597,8 @@ KSCNKEY:
         inx
         cpx #$08
         bne @col
-        lda #$00
-        sta $DC00       ; todas las filas activas (para STOP)
+        lda #$7F        ; reposo como un C64 de serie: fila 7 (nivel B,
+        sta $DC00       ; issue #2: $DC00 lee 127 en reposo)
         ; --- estado de shift: LSHIFT col1/bit7, RSHIFT col6/bit4 ---
         lda #$00
         sta KSHIFT
@@ -1090,7 +1090,7 @@ KSTOPRAW:
         lda $DC01
         and #$80        ; bit 7 = RUN/STOP
         tax             ; resultado a X (sobrevive a un IRQ)
-        lda #$00
+        lda #$7F        ; deja $DC00 en reposo, como SCNKEY
         sta $DC00
         plp
         txa             ; A = resultado, fija Z
@@ -1113,7 +1113,12 @@ KUDTIM: inc KTIME+2
 ; ISTOP ($0328/$FFE1) tal como lo espera el BASIC PET: si RUN/STOP esta
 ; pulsada, rompe la ejecucion saltando a STOP del BASIC (imprime BREAK
 ; y vuelve a READY). Si no, devuelve con el flag.
-KSTOP:  jsr KSTOPRAW
+; No toca el CIA1: mira la fila 7 que el IRQ ya leyo (KSCNKEY, KMATRIX+7).
+; Un C64 de serie deja $DC00 como estaba tras STOP (nivel B, issue #2), y
+; el BASIC llama a STOP entre sentencias: asi PEEK(56320) lee el joystick.
+KSTOP:  lda KMATRIX+7   ; bit 7 = 1 si RUN/STOP pulsada
+        eor #$80        ; bit 7 = 0 si pulsada, como KSTOPRAW
+        and #$80        ; Z=1 si pulsada; si no, A = $80 y Z=0
         bne @ret        ; no pulsada: volver con el flag
         lda #$00        ; Z=1 y...
         sec             ; ...C=1 -> STOP imprime "BREAK" y va a READY
