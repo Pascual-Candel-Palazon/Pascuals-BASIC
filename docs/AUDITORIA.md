@@ -103,6 +103,8 @@ A efectos del repo actual cuenta como GAP.
 | Ficheros de datos en cinta (OPEN lf,1,sa, PRINT#, INPUT#, GET#, CLOSE) | TEST + VICE (ROM original) | Formato observado como caja negra: bloques de datos identicos byte a byte a los del C64 y lectura cruzada en los dos sentidos. tests/test_cinta_datos.py (13 casos). CONTINUIDAD sec. 28. |
 | Variables de la cinta encima del bufer de FOUT ($0100) | MECH + TEST | Un PRINT# de un numero que llenaba el bloque perdia sus digitos. Pasan a $0110-$013A. CONTINUIDAD sec. 28. |
 | PRESS PLAY / PRESS RECORD callados dentro de un programa y sin OK | VICE (ROM original) | El C64 los escribe tambien en programa, seguidos de OK. CONTINUIDAD sec. 28. |
+| LOAD"X",8,1 en modo directo dejaba 45/46 en $0803 | TEST + VICE (ROM original, caja negra) | `BLOAD` solo fijaba VARTAB con SA=0 y RUN de lo cargado fallaba. Ahora, en modo directo, con cualquier SA. tests/test_load_secundaria.py. CONTINUIDAD sec. 29. |
+| STOP y SCNKEY dejaban $DC00 a 0 | TEST + VICE (ROM original, caja negra) | Un programa BASIC leia el joystick del puerto 2 todo pulsado. STOP no toca el CIA1 y SCNKEY deja 127. tests/test_dc00.py. CONTINUIDAD sec. 29. |
 
 
 ## Huecos de compatibilidad encontrados en esta auditoria
