@@ -13,7 +13,11 @@ comprueba el disco con c1541 y la salida en pantalla:
 - tiempos medidos con el TOD del CIA1 (TI no avanza con las IRQ
   desactivadas): 200 GET# y 20 GET# a un fichero inexistente;
 - en modo directo: SAVE, VERIFY, LOAD, LOAD"$" + LIST, FILE NOT FOUND y
-  DEVICE NOT PRESENT (unidad 9 ausente).
+  DEVICE NOT PRESENT (unidad 9 ausente);
+- LOAD encadenado desde un programa (re-RUN conservando variables) y
+  comodines en el nombre;
+- ordenes del canal 15 (S0:, R0:) por el nombre de OPEN y por PRINT#15,
+  que la unidad ejecuta al recibir UNLISTEN.
 
 Requiere x64sc, c1541 y xvfb-run. Uso: python3 tests/vice/test_bus_vice.py
 (o tests/run_vice.sh). Variables: PB_BIN (ROMs a probar, por defecto bin/),
@@ -137,6 +141,39 @@ def main():
         check('LOAD"$",8 + LIST muestra el directorio',
               all('"%s"' % n in nombres for n in ('DATOS', 'BIN', 'LF', 'PROG'))
               and 'BLOCKS FREE' in nombres, s)
+
+        # --- LOAD encadenado (SA=0 desde un programa) y comodines ---
+        # PARTA carga PARTB desde el programa: PARTB se ejecuta desde su primera
+        # linea, lo que seguia al LOAD en PARTA no, y X se conserva porque las
+        # dos partes miden lo mismo (22 bytes de linea: VARTAB no se mueve).
+        c.type('NEW\n')
+        c.type('10 PRINT"#P2";X:REM123456789012\n')
+        directo(c, 'SAVE"PARTB",8')
+        c.type('NEW\n')
+        c.type('10 X=42:LOAD"PARTB",8:PRINT"#NO"\n')
+        directo(c, 'SAVE"PARTA",8')
+        c.type('PRINTCHR$(147)\n')
+        c.run(1)
+        s = directo(c, 'RUN')
+        check('LOAD encadenado: ejecuta la parte cargada y conserva X',
+              any(r.startswith('#P2 42') for r in s)
+              and not any(r.startswith('#NO') for r in s), s)
+        c.type('NEW\n')
+        directo(c, 'LOAD"PAR?A",8')
+        s = directo(c, 'LIST')
+        check('comodin ?: LOAD"PAR?A",8 carga PARTA',
+              any(r.startswith('10 X=42:LOAD"PARTB",8') for r in s), s)
+
+        # --- ordenes por el canal 15: se ejecutan al recibir UNLISTEN ---
+        directo(c, 'OPEN15,8,15,"S0:PARTA":CLOSE15')
+        directo(c, 'OPEN15,8,15:PRINT#15,"R0:PARTC=PARTB":CLOSE15')
+        c.type('PRINTCHR$(147)\n')
+        c.run(1)
+        directo(c, 'LOAD"$",8')
+        s = directo(c, 'LIST')
+        j = ' '.join(s)
+        check('S0: (nombre de OPEN) y R0: (PRINT#15) hechos al UNLISTEN',
+              '"PARTC"' in j and '"PARTA"' not in j and '"PARTB"' not in j, s)
     finally:
         c.close()
 

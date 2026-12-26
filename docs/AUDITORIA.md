@@ -61,13 +61,13 @@ A efectos del repo actual cuenta como GAP.
 | IEC fase 1 (tablas LAT/FAT/SAT, OPEN/CLOSE/CHKIN/CHKOUT locales) | TEST | test_iec_fase1 (12 casos). |
 | Parsers BASIC de OPEN/CLOSE/LOAD/SAVE, PRINT#/INPUT#/GET#/CMD | TEST | test_iec_fase2a, test_iec_fase3parse. |
 | Bus IEC real (envio, recepcion, EOI, DEVICE NOT PRESENT) | VICE + TEST VICE | Desde el 26 oct: tests/vice/test_bus_vice.py, con la 1541 libre (CONTINUIDAD sec. 26). |
-| LOAD encadenado (re-RUN SA=0), comodines | VICE + PERDIDO | Igual que el anterior. |
+| LOAD encadenado (re-RUN SA=0), comodines | VICE + TEST VICE | Desde el 26 dic: tests/vice/test_bus_vice.py carga una segunda parte desde un programa (se ejecuta desde su primera linea, lo que seguia al LOAD no, X se conserva) y LOAD"PAR?A",8. Pasa igual con las ROMs originales del C64. |
 | Mensajes de error largos (BASIC y E/S) | VICE + TEST parcial | test_iec_fase2a cubre FILE OPEN y TOO MANY FILES. |
-| Cinta: LOAD, matching, mensajes, STOP, VERIFY, fusion de copias, velocidad adaptativa, SAVE, timeout | PERDIDO | Todo verificado con un modelo py65 de Timer B + FLAG y tests (test_leader_corto, test_e2e_basic, test_merge_chars, test_namematch...) que no estan en el repo. Hoy: GAP, unas 1000 lineas sin test automatico. |
+| Cinta: LOAD, matching, mensajes, STOP, VERIFY, fusion de copias, velocidad adaptativa, SAVE, timeout | TEST parcial | Los tests de junio se perdieron; desde el 21 oct tests/test_cinta.py (arnes tests/cinta.py) cubre LOAD, VERIFY, fusion de copias, busqueda por nombre, velocidad desviada (-25 % y +40 %) con ruido, SAVE, formato y fin de cinta. Siguen sin test automatico: STOP durante la cinta, el timeout y los mensajes de cinta (verificados en VICE, CONTINUIDAD sec. 15). |
 | Tabla CTRL, simbolos C=, F1-F8, SHIFT+RUN/STOP | TEST | test_keymods (64 casos). |
 | SETTMO ($FFA2) | TEST | test_vectores. |
 | Guarda de BLOAD (<2 bytes) | VICE (21 oct) | Con un PRG de 1 byte sobre un programa viejo: nuestra ROM deja un programa vacio y estable; la original resucita el programa viejo al reenlazar memoria rancia y se cuelga despues. CONTINUIDAD sec. 20. |
-| KUNLSN (recarga de $3F) | VICE + PERDIDO | Verificado en simulacion dual C64+1541 y en VICE; ninguno de los dos arneses esta en el repo. |
+| KUNLSN (recarga de $3F) | VICE + TEST VICE | Desde el 26 dic: tests/vice/test_bus_vice.py manda S0: en el nombre de OPEN15 y R0: por PRINT#15; la unidad solo los ejecuta al recibir UNLISTEN, y el directorio lo comprueba. La simulacion dual de julio sigue perdida. |
 
 
 ## Desde el 21 oct
@@ -99,6 +99,7 @@ A efectos del repo actual cuenta como GAP.
 | RAMTAS no limpiaba la pagina 3 | TEST + VICE (ROM original) | Tras el arranque 780-783 y el resto de $0300-$03FF quedaban con lo que hubiera en la RAM. tests/test_sysregs.py. |
 | Espera tras el EOI de ~0,85 s | VICE (ROM original, TOD) | `@w2b` a ~13 ms: 20 GET# a un fichero inexistente, 19,4 s -> 1,4 s. CONTINUIDAD sec. 24. |
 | KATNDLY esperaba 5 ms fijos | VICE (ROM original, TOD) + estres | Ahora espera a ver la respuesta a ATN. 200 GET#: 7,9 s -> 5,5 s (original 5,4). CONTINUIDAD sec. 25. |
+| OPEN/SAVE a una unidad ausente sin DEVICE NOT PRESENT | TEST VICE + VICE (ROM original) | KISEND mira DATA antes de soltar CLOCK. tests/vice/test_bus_vice.py (control negativo: 13 de 17 con el KERNAL anterior). CONTINUIDAD sec. 26. |
 
 
 ## Huecos de compatibilidad encontrados en esta auditoria

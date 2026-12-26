@@ -595,7 +595,8 @@ Verificado en VICE true-drive contra el 1541 real:
 - Sin regresion en modo directo: `load"test",8 : a=5 : print a : list` da
   a=5 y el programa intacto.
 NOTA: esta semantica se valida SOLO en VICE (necesita un LOAD real completo,
-que py65 no modela). No hay test py65 dedicado; la evidencia es la de VICE.
+que py65 no modela). No hay test py65 dedicado; desde el 26 dic la cubre
+tests/vice/test_bus_vice.py (sec. 27).
 
 ### Dispositivo no presente y CLR tras LOAD (HECHO, esta sesion)
 - OPEN/LOAD/SAVE a un dispositivo ausente dan `?DEVICE NOT PRESENT ERROR`
@@ -1443,3 +1444,39 @@ Resultado (26 oct): 17 de 17, con 20 GET# a un fichero inexistente en 0,9 s y
 (f980d8e) y la ROM anterior de la 1541: 13 de 17. Fallan DEVICE NOT PRESENT
 (OPEN vuelve a READY sin error), el directorio (LIST vacio), 20 GET# a un
 fichero inexistente (19,3 s) y 200 GET# (7,8 s).
+
+---
+
+## 27. Prueba VICE ampliada y la 1541 libre con otras unidades en el bus (26 dic 2026)
+
+`tests/vice/test_bus_vice.py` pasa de 17 a 20 comprobaciones, para cubrir
+lo que AUDITORIA.md tenia como PERDIDO:
+
+- LOAD encadenado: PARTA (`10 X=42:LOAD"PARTB",8:PRINT"#NO"`) carga PARTB
+  (`10 PRINT"#P2";X:REM...`), que se ejecuta desde su primera linea y escribe
+  `#P2 42`; el PRINT que seguia al LOAD no se ejecuta. Las dos lineas miden
+  lo mismo para que VARTAB no se mueva (ver sec. 9).
+- Comodin: `LOAD"PAR?A",8` carga PARTA.
+- UNLISTEN (`KUNLSN`): `S0:` en el nombre de OPEN15 y `R0:` por PRINT#15; la
+  unidad solo ejecuta la orden al recibir UNLISTEN, y el directorio
+  posterior lo comprueba.
+
+Resultado: 20 de 20 con las ROMs de `bin/` y tambien con las ROMs originales
+del C64 (`PB_BIN`), lo que confirma que las comprobaciones describen el
+comportamiento del C64.
+
+`tests/vice/dos1541_libre.bin` se actualiza a la version del 26 dic de
+Pascual_DOS-1541, que corrige dos fallos de la unidad encontrados con el C64
+original como caja negra:
+
+1. Tras un LISTEN o TALK para otra unidad seguia acusando los bytes de ATN.
+   Con el KERNAL original y la unidad 9 ausente, OPEN1,9,15,"I" no mostraba
+   ?DEVICE NOT PRESENT y LOAD"X",9 se quedaba esperando (mas de 90 s en
+   VICE). Con este KERNAL no se notaba porque KISEND ya detecta la ausencia
+   al mandar el nombre (sec. 26).
+2. El numero de unidad era siempre 8: con dos unidades en el bus contestaban
+   las dos. Ahora sale de los puentes de seleccion.
+
+Detalle y pruebas (test/unidades_vice.py) en NOTAS_BUS_VICE.md de
+Pascual_DOS-1541. Este KERNAL no cambia.
+
