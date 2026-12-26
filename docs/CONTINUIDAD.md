@@ -888,7 +888,7 @@ Tests:
 
 Diferencias que quedan respecto al C64:
 - ~~La cabecera se guarda en $0362, no en $033C.~~ Resuelto en la seccion 21.
-- No hay ficheros de datos en cinta (OPEN 1,1).
+- ~~No hay ficheros de datos en cinta (OPEN 1,1).~~ Resuelto en la seccion 28.
 - ~~LIST de BASIC deja un espacio antes del numero de linea (" 10 PRINT")
   donde el C64 no lo deja.~~ Resuelto en la seccion 18.
 
@@ -1214,7 +1214,7 @@ Probado:
   la grabacion de la ROM original y al reves, VERIFY bien y mal, disco)
   sigue bien.
 
-Queda de la cinta: los ficheros de datos (`OPEN 1,1`).
+Queda de la cinta: los ficheros de datos (`OPEN 1,1`). Hechos en la seccion 28.
 
 ## 22. Bus serie sin IRQ en ATN y turnaround, EOI, PRINT# y errores con canal abierto (23 oct 2026)
 
@@ -1479,4 +1479,95 @@ original como caja negra:
 
 Detalle y pruebas (test/unidades_vice.py) en NOTAS_BUS_VICE.md de
 Pascual_DOS-1541. Este KERNAL no cambia.
+
+---
+
+## 28. Ficheros de datos en cinta (26 dic 2026)
+
+`OPEN lf,1,sa,"nombre"` con SA 0 (lectura), 1 (escritura) o 2 (escritura
+y cabecera de fin de cinta al cerrar), con PRINT#, INPUT#, GET# y CLOSE.
+
+### Formato y comportamiento (caja negra + documentacion publica)
+
+Se grabo y se leyo con la ROM original del C64 en VICE, solo mirando la
+cinta (TAP decodificado con `tests/tapgen.py`) y la pantalla; los tipos de
+cabecera y el bufer de 828 estan en Mapping the C64 (166, 828):
+
+- OPEN de escritura: cabecera de tipo 4 con el nombre (192 bytes, relleno
+  de espacios) en cuanto se abre.
+- Bloques de datos de 192 bytes: tipo 2 y 191 datos; se graban al llenarse.
+- CLOSE: un 0 tras el ultimo dato y el bloque en curso (el resto del bloque
+  conserva lo que hubiera). Con SA=2, despues una cabecera de tipo 5. Si los
+  datos llenan el bloque justo, CLOSE graba otro bloque que empieza por 0.
+- Lectura: OPEN busca la cabecera de tipo 4 por nombre (prefijo, como
+  LOAD); en modo directo escribe SEARCHING y FOUND. Los bloques se leen al
+  pedir datos. ST=64 en el byte al que sigue el 0, tambien cuando ese byte
+  cierra un bloque: el C64 lee ya el bloque siguiente para saberlo.
+- Un 0 dentro de los datos termina el fichero (comprobado: "A",CHR$(0),"B"
+  se lee como "A" con ST=64).
+- INPUT# termina la linea en la marca de fin con ST=64 (el C64 devuelve un
+  retorno por CHRIN alli).
+- PRESS PLAY ON TAPE / PRESS RECORD & PLAY ON TAPE y despues OK se escriben
+  tambien dentro de un programa. Antes este KERNAL los callaba en programa
+  y no escribia OK; ahora hace lo mismo que el C64 (tambien en LOAD/SAVE).
+
+### Resultado en VICE (C64 original como caja negra)
+
+- Fichero de 596 bytes (100 PRINT# y "A";CHR$(0);"B") grabado con las dos
+  ROMs: bloques de datos identicos byte a byte; solo difieren los campos de
+  direccion de la cabecera, que nadie lee.
+- 191 bytes justos con SA=2: bloques de datos identicos; cabecera de fin de
+  cinta igual salvo esos mismos campos.
+- Este KERNAL lee la cinta del original y el original la de este KERNAL:
+  593 bytes, ST=64 en el ultimo ("A"), en los cuatro cruces. INPUT# da 101
+  lineas, la ultima "A", igual que el original.
+
+Pruebas: `tests/test_cinta_datos.py` (13 comprobaciones con el arnes py65 de
+la cinta): formato de lo grabado (cabecera, bloques, 0 final, fin de
+cinta), relectura, 191 bytes justos, busqueda por nombre saltando un
+programa y otro fichero, y FILE NOT FOUND en el fin de cinta.
+`tests/tapgen.py` gana `fichero_datos()`, el modelo del formato.
+
+### Fallo encontrado por el camino
+
+Las variables de la cinta en la pagina 1 empezaban en $0100, encima del
+bufer de FOUT del BASIC ($0100-$010F). Con LOAD/SAVE no importaba, pero un
+`PRINT#1,"R";I` llena el bloque a mitad de un numero: al grabarlo, las
+variables de escritura pisaban los digitos que el BASIC aun no habia
+enviado ("34" salia como $BF $00). Las variables pasan a $0110-$013A.
+
+### Espacio
+
+Sin tocar ninguna entrada fija
+(las comprueban los FIJA del fuente y `tests/test_canonicas.py` /
+`tests/test_entradas.py`):
+
+- `src/translate.py` quita la "pila temporal" de 100 bytes que el fuente de
+  Microsoft reserva tras LASTWR: solo la usaban las versiones en RAM. Libera
+  $E175-$E1FF; ahi van la apertura, la escritura y el cierre de ficheros de
+  cinta y el texto ILLEGAL DEVICE NUMBER.
+- Los rellenos NOP antes de $E544 y $E9FF (58 y 51 bytes) se ocupan con
+  rutinas pequenas de la cinta (espera de tecla, escritura del bufer).
+- tm_on/tm_off y tp_blank pasan a los huecos de $EA6E y $EA28; VERIFY y OK
+  tras RAMTAS. La etiqueta local @ack del IRQ pasa a KIRQACK (la seccion de
+  $EA7E comparte su ambito).
+- tape_load y tape_save se reparten en subrutinas comunes (tl_start,
+  tl_rdbuf, tw_on/tw_off, tw_tbuf/tw_guia, ts_name).
+- GETIN de un dispositivo distinto del teclado salta a CHRIN (como el C64),
+  lo que tambien ahorra bytes.
+
+KERNAL libre: 66 -> 26 bytes (sin contar los rellenos que quedan).
+Comparador ciego: propio vs C64 KERNAL 515 -> 507 bytes en coincidencias de
+8 o mas, maximo 54; Jaccard 0,024 -> 0,023.
+
+### Diferencias que quedan
+
+- GET# despues del fin devuelve un retorno con ST=64; el C64 devuelve 0 con
+  ST=0 (INPUT# si queda igual).
+- Los campos de direccion (829-832) de las cabeceras de tipo 4 y 5 no se
+  rellenan; el C64 pone lo que tengan sus punteros. Nadie los lee.
+- El C64 graba la cabecera de fin de cinta sin parar el motor tras el
+  ultimo bloque; aqui hay una pausa entre los dos.
+- CHKIN de un fichero abierto para escribir (o CHKOUT de uno de lectura) no
+  da NOT INPUT FILE / NOT OUTPUT FILE.
 

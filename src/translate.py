@@ -534,6 +534,12 @@ if C64:
          "\t;[C64] CNTWFL movido a $09")
     _rep("LINWID:\t.byte LINLEN ;LENGTH OF LINE (WIDTH).\n",
          "\t;[C64] LINWID eliminado (solo se escribia)\n")
+    # La "pila temporal" de 100 bytes tras LASTWR solo la usaban las versiones
+    # en RAM (el texto del programa empezaba ahi). En ROM eran 100 bytes
+    # muertos al final de la continuacion del BASIC; quedan libres para el
+    # KERNAL. LASTWR sigue marcando el final.
+    _rep("LASTWR:  \n\t.res 100 ;SPACE FOR TEMP STACK.\n",
+         "LASTWR:  \n\t;[C64] sin la pila temporal de 100 bytes (no se usa en ROM)\n")
     _rep("NCMWID:\t.byte NCMPOS ;POSITION BEYOND WHICH THERE ARE\n",
          "\t;[C64] NCMWID eliminado (solo se escribia)\n")
     _rep("\tLDAI\tLINLEN\t;THESE MUST BE NON-ZERO SO CHEAD WILL\n"

@@ -53,7 +53,8 @@ an opaque peripheral):
 - Filename wildcards (matched by the 1541) and chained LOAD: a `LOAD`
   inside a running program re-runs the loaded program from its first
   line, preserving variables
-- **Datasette (tape): LOAD, SAVE and VERIFY in the real CBM format.**
+- **Datasette (tape): LOAD, SAVE, VERIFY and data files in the real CBM
+  format.**
   Checked in VICE against a stock C64 used as a black box: this KERNAL
   loads tapes recorded by a real C64, and a real C64 loads tapes recorded
   by this KERNAL (`docs/CONTINUIDAD.md`, section 15).
@@ -73,12 +74,21 @@ an opaque peripheral):
     read errors in different bytes of each copy.
   - Speed: the loader recalibrates from each leader. In the test harness it
     reads tapes from 30% slow to 40% fast with +-12 cycles of pulse noise.
-  - Messages: PRESS PLAY / PRESS RECORD & PLAY, SEARCHING, FOUND, LOADING,
-    SAVING, VERIFYING and OK. The screen is blanked while the tape runs, as
-    on the C64.
+  - Data files: `OPEN lf,1,sa,"name"` with SA 0 (read), 1 (write) or 2
+    (write, then an end-of-tape header on CLOSE), and PRINT#, INPUT#, GET#
+    and CLOSE. Type 4 header, 192-byte blocks (type 2 + 191 data bytes), a
+    zero after the last byte, ST=64 on the last byte (looking ahead into
+    the next block if needed). Blocks recorded by this KERNAL and by a
+    stock C64 are identical byte for byte, and each reads the other's
+    files (`docs/CONTINUIDAD.md`, section 28). As on the C64, a data file
+    cannot hold a zero byte.
+  - Messages: PRESS PLAY / PRESS RECORD & PLAY followed by OK (also inside
+    a program, as on the C64), SEARCHING, FOUND, LOADING, SAVING, VERIFYING
+    and OK. The screen is blanked while the tape runs, as on the C64.
   - Also: RUN/STOP abort, and a timeout instead of a hang when the tape ends
     early.
-  - Tests: `tests/test_cinta.py`, with a cycle-level CIA1 model
+  - Tests: `tests/test_cinta.py` and `tests/test_cinta_datos.py`, with a
+    cycle-level CIA1 model
     (`tests/cinta.py`) and an independent Python model of the tape format
     (`tests/tapgen.py`).
 - Screen editor with C64 quote mode and insert mode: cursor and color
@@ -139,7 +149,7 @@ Requirements: `python3`, `cc65`, and `py65` for the tests
 ```
 ./build.sh        # builds into build/ and copies the ROMs to bin/
 cd tests
-./run_all.sh      # full suite: 18 tests (slow under py65, about 15 minutes)
+./run_all.sh      # full suite: 27 tests (slow under py65, about 35 minutes)
 python3 test_humo.py   # or any single test_*.py
 cd ..
 sh tests/run_vice.sh   # end-to-end serial bus test in VICE (needs x64sc,

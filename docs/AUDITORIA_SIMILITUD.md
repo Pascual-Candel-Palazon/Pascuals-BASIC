@@ -257,3 +257,15 @@ listado de coincidencias; solo se desplazan las posiciones de las que ya
 habia. KSRTAB pasa a la isla de RAMTAS ($FD99). Puesto justo tras el RTS
 de RAMTAS, el hueco libre de $00 que lo seguia alargaba su coincidencia
 de 10 a 24 bytes; puesto al final de la isla, pegado a IOINIT, vuelve a 10.
+
+## Repeticion tras los ficheros de datos en cinta (26 dic 2026)
+
+Antes (HEAD con la seccion 27): propio vs C64 KERNAL Jaccard 0,024; 515
+bytes (6,7 %) en coincidencias de 8 o mas; maximo 54. Despues: Jaccard
+0,023; 507 bytes (6,5 %); maximo 54. VIC-20: 0,011 (240 bytes, maximo 26).
+DOS 1541: 0,005, de 119 a 8 bytes: los 100 bytes a cero de la pila
+temporal del BASIC (ver CONTINUIDAD sec. 28) coincidian con ceros de la ROM
+de la 1541. En la cola del BASIC de Microsoft, la coincidencia de FREMES
+baja de 130 a 25 bytes por lo mismo. Ninguna rutina nueva aparece en el
+listado de coincidencias.
+

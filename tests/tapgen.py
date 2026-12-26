@@ -12,6 +12,8 @@ Formato (interfaz publica, nivel A/B de docs/PROCEDENCIA.md):
 - Fichero de programa: bloque de cabecera de 192 bytes (tipo, inicio,
   fin+1, nombre de 16, relleno $20) con guia de $6A00 pulsos, y bloque de
   datos con guia de $1500. Entre copias, 79 pulsos cortos.
+- Fichero de datos: cabecera de tipo 4 y bloques de 192 bytes (tipo 2 y
+  191 datos), con un 0 tras el ultimo dato; tipo 5 = fin de cinta.
 """
 import random
 
@@ -55,6 +57,23 @@ def programa(nombre, ini, datos, tipo=1):
     fin = ini + len(datos)
     return (bloque(cabecera(nombre, ini, fin, tipo), 0x6A00)
             + bloque(bytes(datos), 0x1500))
+
+
+def fichero_datos(nombre, datos, fin_de_cinta=False, guia_cab=0x6A00,
+                  guia_datos=0x1500):
+    """Pulsos de un fichero de datos (OPEN lf,1,sa): cabecera de tipo 4 con
+    el nombre, bloques de 192 bytes (tipo 2 y 191 datos, el ultimo con un 0
+    tras los datos y relleno) y, si se pide, cabecera de tipo 5 (fin de
+    cinta). Los datos no pueden contener 0 (es la marca de fin)."""
+    assert 0 not in datos
+    p = bloque(cabecera(nombre, 0, 0, tipo=4), guia_cab)
+    resto = bytes(datos) + b"\0"
+    while resto:
+        trozo, resto = resto[:191], resto[191:]
+        p += bloque(bytes([2]) + trozo + b" " * (191 - len(trozo)), guia_datos)
+    if fin_de_cinta:
+        p += bloque(cabecera(b"", 0, 0, tipo=5), guia_cab)
+    return p
 
 
 def instantes(pulsos, velocidad=1.0, jitter=0, semilla=1, inicio=0):

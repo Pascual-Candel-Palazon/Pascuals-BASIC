@@ -100,6 +100,9 @@ A efectos del repo actual cuenta como GAP.
 | Espera tras el EOI de ~0,85 s | VICE (ROM original, TOD) | `@w2b` a ~13 ms: 20 GET# a un fichero inexistente, 19,4 s -> 1,4 s. CONTINUIDAD sec. 24. |
 | KATNDLY esperaba 5 ms fijos | VICE (ROM original, TOD) + estres | Ahora espera a ver la respuesta a ATN. 200 GET#: 7,9 s -> 5,5 s (original 5,4). CONTINUIDAD sec. 25. |
 | OPEN/SAVE a una unidad ausente sin DEVICE NOT PRESENT | TEST VICE + VICE (ROM original) | KISEND mira DATA antes de soltar CLOCK. tests/vice/test_bus_vice.py (control negativo: 13 de 17 con el KERNAL anterior). CONTINUIDAD sec. 26. |
+| Ficheros de datos en cinta (OPEN lf,1,sa, PRINT#, INPUT#, GET#, CLOSE) | TEST + VICE (ROM original) | Formato observado como caja negra: bloques de datos identicos byte a byte a los del C64 y lectura cruzada en los dos sentidos. tests/test_cinta_datos.py (13 casos). CONTINUIDAD sec. 28. |
+| Variables de la cinta encima del bufer de FOUT ($0100) | MECH + TEST | Un PRINT# de un numero que llenaba el bloque perdia sus digitos. Pasan a $0110-$013A. CONTINUIDAD sec. 28. |
+| PRESS PLAY / PRESS RECORD callados dentro de un programa y sin OK | VICE (ROM original) | El C64 los escribe tambien en programa, seguidos de OK. CONTINUIDAD sec. 28. |
 
 
 ## Huecos de compatibilidad encontrados en esta auditoria

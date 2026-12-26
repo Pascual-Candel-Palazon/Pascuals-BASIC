@@ -176,6 +176,8 @@ KCHROUT:
         ; --- si la salida por defecto es a dispositivo serie (>=4),
         ;     enviar el byte por el bus IEC en vez de a pantalla. ---
         lda KDFLTO
+        cmp #$01
+        beq @cinta
         cmp #$04
         bcc KSCRPL
         txa
@@ -192,6 +194,8 @@ KCHROUT:
         pla
         clc
         rts
+@cinta: pla
+        jmp tchrout     ; fichero de datos en cinta
 KSCRPL: pla
 ; KSCROUT ($E716): escribe el caracter A en la pantalla, sin mirar el
 ; dispositivo de salida. Conserva A, X e Y.
@@ -496,9 +500,8 @@ KCUROFF:
 ; GETIN: saca un caracter del bufer (A=0, Z=1 si vacio)
 ; ------------------------------------------------------------
 KGETIN: lda KDFLTN
-        cmp #$04
-        bcc @noser
-        jmp KSERIN      ; entrada desde el bus serie
+        beq @noser      ; teclado
+        jmp KCHRIN      ; cinta, pantalla o bus serie: como CHRIN
 @noser: txa
         pha             ; preservar X e Y: INLIN del BASIC depende de ello
         tya
@@ -548,6 +551,36 @@ KXLATE:
         rts
 
 
+; PRESS RECORD & PLAY ON TAPE y esperar
+ts_rec: lda #<MRECORD
+        ldy #>MRECORD
+; si la tecla de la cinta no esta pulsada (sense, $01 bit4), escribir el
+; mensaje A/Y, esperarla y escribir OK. El C64 lo hace tambien dentro de
+; un programa (comprobado como caja negra).
+tp_tecla:
+        pha
+        lda $01
+        and #$10
+        bne @esp
+        pla                 ; ya pulsada
+        rts
+@esp:   pla
+        jsr STROUT
+@w:     lda $01
+        and #$10
+        bne @w
+        lda #<KVOK
+        ldy #>KVOK
+        jsr STROUT
+        lda #$0D            ; "OK" y retorno, como el C64
+        jmp KCHROUT
+; motor en marcha, jiffy (timer A) parado y pantalla apagada
+tw_on:  jsr tp_blank
+        jsr tm_on
+        lda #$01
+        sta $DC0D           ; deshabilitar IRQ de timer A
+        lda $DC0D           ; limpiar flags pendientes
+        rts
 FIJA $E544
 ; ------------------------------------------------------------
 ; CLS ($E544, entrada interna conocida): limpiar pantalla y cursor a (0,0). Conserva el color de
@@ -792,7 +825,10 @@ KE716:  jmp KSCROUT
 ; la linea logica es una fila (40 columnas).
 ; ------------------------------------------------------------
 KCHRIN: lda KDFLTN
-        cmp #$04
+        cmp #$01
+        bne @ncin
+        jmp tchrin      ; fichero de datos en cinta
+@ncin:  cmp #$04
         bcc @noser
         jmp KSERIN      ; entrada desde el bus serie
 @noser: ldx KLLEN
@@ -1121,6 +1157,27 @@ KSTOP:  jsr KSTOPRAW
 @ret:   rts
 
 
+; escribir el bufer de cinta (192 bytes) con una guia de A*256 pulsos
+tw_tbuf:
+        ldx #<TBUF
+        stx z:wptr
+        ldx #>TBUF
+        stx z:wptr+1
+        ldx #<(TBUF+192)
+        stx wend
+        ldx #>(TBUF+192)
+        stx wend+1
+; escribir wptr..wend-1 con una guia de A*256 pulsos y 79 entre copias
+tw_guia:
+        sta wlcnt+1
+        lda #$00
+        sta wlcnt
+        sta wpad0
+        sta wleader2+1
+        lda #79
+        sta wleader2
+        jmp tape_wblock
+
 FIJA $E9FF
 ; KCLRLN ($E9FF): borra la fila X (0-24) de la pantalla con espacios y
 ; pone su RAM de color al color de texto actual. Usa KVPTR.
@@ -1143,6 +1200,11 @@ KCLRLN: jsr KROWP
         rts
 
 KROWSEL: .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
+tp_blank:
+        lda $D011
+        and #$EF
+        sta $D011
+        rts
 
 
 ;.org $EA31: manejador principal del IRQ (destino por defecto de $0314).
@@ -1152,9 +1214,9 @@ KIRQ:   jsr KUDTIM
         jsr KSCNKEY
         ; --- parpadeo del cursor (solo si se espera entrada) ---
         lda KBLSW
-        beq @ack
+        beq KIRQACK
         dec KBLCNT
-        bne @ack
+        bne KIRQACK
         lda #20
         sta KBLCNT
         jsr KSETCP      ; puntero a la RAM de color de la linea del cursor
@@ -1170,16 +1232,24 @@ KIRQ:   jsr KUDTIM
         sta (KCPTR),Y
         lda #$01
         sta KBLON
-        bne @ack
+        bne KIRQACK
 @apag:  lda KGDCOL      ; apagar: restaurar el color guardado
         sta (KCPTR),Y
         lda #$00
         sta KBLON
-        jmp @ack        ; (entre aqui y $EA7E hay relleno: no caer por el)
+        jmp KIRQACK        ; (entre aqui y $EA7E hay relleno: no caer por el)
+tm_off: lda $01
+        ora #$20            ; motor parado
+        sta $01
+        rts
+tm_on:  lda $01
+        and #$DF            ; motor en marcha
+        sta $01
+        rts
 ; $EA7E: reconocer la interrupcion del CIA1 y salir. Los manejadores de
 ; raster que no quieren el trabajo del KERNAL terminan con JMP $EA7E.
 .org $EA7E
-@ack:   lda $DC0D
+KIRQACK: lda $DC0D
 ; $EA81: salida canonica del IRQ (restaurar Y/X/A y RTI). Los programas
 ; que no quieren el trabajo del KERNAL salen por JMP $EA81.
 .org $EA81
@@ -1263,24 +1333,12 @@ KSETCP: lda KPNT
 ; rutinas auxiliares de la cinta
 ; Pantalla apagada durante la cinta: las lineas malas del VIC-II paran la
 ; CPU unos 40 ciclos y desplazarian los flancos medidos o generados.
-tp_blank:
-        lda $D011
-        and #$EF
-        sta $D011
-        rts
 tp_show:
         lda $D011
         ora #$10
         sta $D011
         rts
-tm_off: lda $01
-        ora #$20            ; motor parado
-        sta $01
-        rts
-tm_on:  lda $01
-        and #$DF            ; motor en marcha
-        sta $01
-        rts
+
 
 
 
@@ -1936,7 +1994,13 @@ KOPEN:  lda KLA
         inc KLDTND
         ; --- si es dispositivo serie (>=4), abrir el canal por el bus ---
         lda KFA
-        cmp #$04
+        cmp #$01
+        bne @ncin
+        jsr topen       ; cinta: buscar o grabar la cabecera
+        bcc @done
+        dec KLDTND      ; no encontrado: quitar la entrada (A = codigo)
+        rts
+@ncin:  cmp #$04
         bcc @done
         lda #$00
         sta KSTATUS     ; estado limpio al iniciar la transaccion serie
@@ -1974,7 +2038,12 @@ KCLOSE: pha             ; guardar num de fichero logico
         rts
 @hay:   ; X = indice. Si el dispositivo es serie, enviar CLOSE de canal.
         lda KFAT,X
-        cmp #$04
+        cmp #$01
+        bne @ncin
+        lda KSAT,X      ; cinta: solo los ficheros de escritura graban algo
+        jsr tclose
+        jmp @noser
+@ncin:  cmp #$04
         bcc @noser
         lda KSAT,X      ; leer secundaria ANTES (las rutinas serie destruyen X)
         ora #$E0        ; comando CLOSE de canal
@@ -2564,9 +2633,9 @@ dbase=$AA
 ; los cargadores (tipo en 828, inicio 829/830, fin 831/832, nombre desde
 ; 833; muchos guardan codigo en el resto de la cabecera).
 ; El estado de lectura vive en pagina cero de cinta (lo mas usado por el
-; manejador del IRQ) y al fondo de la pagina 1 ($0100-$0128), lejos de la
+; manejador del IRQ) y al fondo de la pagina 1 ($0110-$013A), lejos de la
 ; pila; el de escritura reutiliza las mismas direcciones (LOAD y SAVE no
-; coinciden nunca). CINV se guarda en $0127/$0128 para los dos. (No en
+; coinciden nunca). CINV se guarda en $0137/$0138 para los dos. (No en
 ; 671-672, su sitio en el C64: ahi esta el estado anterior del teclado,
 ; KPREV, que el IRQ sigue escribiendo hasta que la cinta para el jiffy.)
 TBUF    = $033C     ; bufer de cinta (828): cabecera
@@ -2588,104 +2657,111 @@ calcnt=$BE          ; pulsos de guia hasta el siguiente recalculo de umbrales
 calibr=$BF          ; 1 = midiendo el leader (calibrando velocidad), 0 = congelado
 bstate=$C0
 ; - lectura, fondo de la pagina 1 -
-dlo=$0100
-dhi=$0101
-tcls=$0102
-primed=$0103
-syncn=$0104
-chk=$0105
-ncopy=$0106
-tstore=$0107
-blkstat=$0108
-dcnt=$0109          ; (lo/hi)
-maxst=$010B         ; (lo/hi)
-got=$010D
-startlo=$010E
-starthi=$010F
-endlo=$0110
-endhi=$0111
-bval=$0112
-tstop=$0113         ; bandera de abort por RUN/STOP durante la carga
-dcstopc=$0114       ; contador para throttle del sondeo de STOP
-tverify=$0115       ; VERIFY real guardado (la cabecera se almacena siempre)
-bderr=$0116         ; el byte actual tuvo error de paridad (1) o no (0)
-expchk=$0117        ; checksum esperado del bloque (de una copia con paridad buena)
-expchkok=$0118      ; expchk capturado (1) o no (0)
-mcnt=$0119          ; contador scratch para el re-XOR del bloque fusionado (lo/hi)
-Sest=$011B          ; estimacion del pulso corto del leader (lo/hi)
-TSM_v=$011D         ; umbral corto/medio calculado (lo/hi)
-TML_v=$011F         ; umbral medio/largo calculado (lo/hi)
-tlast=$0121         ; ultimo tpulse visto por do_copy (deteccion de inactividad)
-tidle=$0122         ; vueltas de inactividad de pulsos en do_copy (lo/hi)
+dlo=$0110
+dhi=$0111
+tcls=$0112
+primed=$0113
+syncn=$0114
+chk=$0115
+ncopy=$0116
+tstore=$0117
+blkstat=$0118
+dcnt=$0119          ; (lo/hi)
+maxst=$011B         ; (lo/hi)
+got=$011D
+startlo=$011E
+starthi=$011F
+endlo=$0120
+endhi=$0121
+bval=$0122
+tstop=$0123         ; bandera de abort por RUN/STOP durante la carga
+dcstopc=$0124       ; contador para throttle del sondeo de STOP
+tverify=$0125       ; VERIFY real guardado (la cabecera se almacena siempre)
+bderr=$0126         ; el byte actual tuvo error de paridad (1) o no (0)
+expchk=$0127        ; checksum esperado del bloque (de una copia con paridad buena)
+expchkok=$0128      ; expchk capturado (1) o no (0)
+mcnt=$0129          ; contador scratch para el re-XOR del bloque fusionado (lo/hi)
+Sest=$012B          ; estimacion del pulso corto del leader (lo/hi)
+TSM_v=$012D         ; umbral corto/medio calculado (lo/hi)
+TML_v=$012F         ; umbral medio/largo calculado (lo/hi)
+tlast=$0131         ; ultimo tpulse visto por do_copy (deteccion de inactividad)
+tidle=$0132         ; vueltas de inactividad de pulsos en do_copy (lo/hi)
 DCTMO = 512         ; umbral de inactividad (en ticks de 256 vueltas, ~1.6s): el stream paro
-qd=$0124            ; temporal para los calculos de umbral (lo/hi)
-calok=$0126         ; ya hay umbrales calculados con esta guia (1) o no (0)
-tsav=$0127          ; CINV guardado durante la cinta (lo/hi; tambien en SAVE)
+qd=$0134            ; temporal para los calculos de umbral (lo/hi)
+calok=$0136         ; ya hay umbrales calculados con esta guia (1) o no (0)
+tsav=$0137          ; CINV guardado durante la cinta (lo/hi; tambien en SAVE)
 ; - escritura (SAVE): mismas zonas que la lectura -
-wst=$0100           ; fase de escritura: 0=leader 1=bytes 2=fin 3=hecho
-wnext=$0101         ; siguiente pulso precomputado (lo/hi)
-wlcnt=$0103         ; pulsos de leader restantes (lo/hi)
-whalf=$0105         ; mitad del dipolo/marcador (0 o 1)
-wdone=$0106         ; ultimo pulso emitido (1) -> falta el flanco de cierre
-wfin=$0107          ; escritura terminada del todo (1)
-wsym=$0108          ; simbolo dentro del byte: 0=marcador 1..8=bits 9=paridad
-wcur=$0109          ; byte actual en escritura
-wpar=$010A          ; paridad del byte actual (impar)
-wbph=$010B          ; fase del flujo de bytes: 0=countdown 1=datos 2=checksum
-wcdcnt=$010C        ; contador de countdown (9..1)
-wcmask=$010D        ; mascara de copia para el countdown ($80 copia1, $00 copia2)
+wst=$0110           ; fase de escritura: 0=leader 1=bytes 2=fin 3=hecho
+wnext=$0111         ; siguiente pulso precomputado (lo/hi)
+wlcnt=$0113         ; pulsos de leader restantes (lo/hi)
+whalf=$0115         ; mitad del dipolo/marcador (0 o 1)
+wdone=$0116         ; ultimo pulso emitido (1) -> falta el flanco de cierre
+wfin=$0117          ; escritura terminada del todo (1)
+wsym=$0118          ; simbolo dentro del byte: 0=marcador 1..8=bits 9=paridad
+wcur=$0119          ; byte actual en escritura
+wpar=$011A          ; paridad del byte actual (impar)
+wbph=$011B          ; fase del flujo de bytes: 0=countdown 1=datos 2=checksum
+wcdcnt=$011C        ; contador de countdown (9..1)
+wcmask=$011D        ; mascara de copia para el countdown ($80 copia1, $00 copia2)
 wptr=$C1            ; puntero de datos en pagina cero (=KSAVPTR), para (wptr),y
-wend=$010E          ; fin+1 de datos (lo/hi)
-wchk=$0110          ; checksum acumulado (XOR de datos)
-wcopy=$0111         ; numero de copia (1 o 2)
-wleader2=$0112      ; pulsos de leader de la copia 2 (lo/hi)
-wsptr=$0114         ; puntero de inicio de datos guardado, para resetear en copia 2 (lo/hi)
-tsstart=$0116       ; inicio guardado por tape_save (el bloque de cabecera machaca KSAVPTR) (lo/hi)
-wpadn=$0118         ; bytes de relleno ($20) que faltan tras los datos
-wpad0=$0119         ; relleno de cada copia (0: la cabecera ya va entera en el bufer)
-wedge=$011A         ; 0 = la siguiente IRQ es la bajada (mitad), 1 = la subida
-wqh=$011B           ; cola de pulsos: indice de lectura (manejador)
-wqt=$011C           ; cola de pulsos: indice de escritura (bucle principal)
-wlast=$011D         ; el pulso en curso es el ultimo del bloque
-wqlo=$011E          ; cola de pulsos (4 huecos, lo)
-wqhi=$0122          ; cola de pulsos (4 huecos, hi)
+wend=$011E          ; fin+1 de datos (lo/hi)
+wchk=$0120          ; checksum acumulado (XOR de datos)
+wcopy=$0121         ; numero de copia (1 o 2)
+wleader2=$0122      ; pulsos de leader de la copia 2 (lo/hi)
+wsptr=$0124         ; puntero de inicio de datos guardado, para resetear en copia 2 (lo/hi)
+tsstart=$0126       ; inicio guardado por tape_save (el bloque de cabecera machaca KSAVPTR) (lo/hi)
+wpadn=$0128         ; bytes de relleno ($20) que faltan tras los datos
+wpad0=$0129         ; relleno de cada copia (0: la cabecera ya va entera en el bufer)
+wedge=$012A         ; 0 = la siguiente IRQ es la bajada (mitad), 1 = la subida
+wqh=$012B           ; cola de pulsos: indice de lectura (manejador)
+wqt=$012C           ; cola de pulsos: indice de escritura (bucle principal)
+wlast=$012D         ; el pulso en curso es el ultimo del bloque
+wqlo=$012E          ; cola de pulsos (4 huecos, lo)
+wqhi=$0132          ; cola de pulsos (4 huecos, hi)
 TSM=456
 TML=608
+; - ficheros de datos en cinta (OPEN lf,1,sa) -
+BUFPT=$A6           ; indice en el bufer de cinta (166), documentado
+ttipo=$0139         ; tipo de cabecera buscado: 1 programa, 4 fichero de datos
+tsy=$013A           ; Y guardado por el CHROUT de cinta
 
 ; --- envoltorio: llamado desde KLOAD con dispositivo==1 ---
 ; entra: KLDPTR=destino, KSA=relocalizar(0)/dir-fichero, KVERCK=verify
 ; sale: clc + X/Y=fin+1 (exito) | sec + A=codigo (error)
 tape_load:
-        lda $0314
-        sta tsav
-        lda $0315
-        sta tsav+1
+        lda #$01
+        sta ttipo           ; buscar un programa (cabecera de tipo 1 o 3)
+tl_abrir:                   ; el OPEN de lectura entra aqui con ttipo=4
         lda KVERCK
         sta tverify         ; recordar VERIFY; la cabecera se almacena siempre
         lda #$00
         sta KVERCK
-        sta tstop           ; sin abort por STOP todavia
         sta KSTATUS         ; ST limpio (bit4 de verify parte de cero)
+        ; --- PRESS PLAY ON TAPE y esperar a que se pulse PLAY ---
+        lda #<MPLAY
+        ldy #>MPLAY
+        jsr tp_tecla
+        jsr KSRCHMSG        ; "SEARCHING FOR <nombre>" si los mensajes ON
+        jsr tl_start
+tl_nextfile:
+        ; leer la CABECERA entera (192 bytes) en el bufer de cinta (828)
+        jsr tl_rdbuf
+        lda tstop
+        beq tl_hdrnostop    ; sin abort -> seguir
+        jmp tl_break        ; RUN/STOP durante la lectura de cabecera
+; preparar la lectura: CINV, umbrales por defecto, IRQ de FLAG y motor
+tl_start:
+        lda #$00
+        sta tstop           ; sin abort por STOP todavia
+        lda $0314
+        sta tsav
+        lda $0315
+        sta tsav+1
         lda #$80
         sta Sest            ; Sest = 384 (pulso corto canonico) por defecto
         lda #$01
         sta Sest+1
         jsr calc_thresh     ; umbrales por defecto (se recalibran con el leader)
-        ; --- PRESS PLAY ON TAPE + esperar a que se pulse PLAY (sense $01 bit4) ---
-        lda $01
-        and #$10
-        beq tl_playok       ; bit4=0 -> PLAY ya pulsado, no esperar
-        bit KMSGFL
-        bpl tl_waitp        ; mensajes off (cargador) -> esperar en silencio
-        lda #<MPLAY
-        ldy #>MPLAY
-        jsr STROUT
-tl_waitp:
-        lda $01
-        and #$10
-        bne tl_waitp        ; bit4=1 -> aun sin pulsar, esperar
-tl_playok:
-        jsr KSRCHMSG        ; "SEARCHING FOR <nombre>" si los mensajes ON
         jsr tp_blank        ; pantalla apagada: sin lineas malas del VIC
         sei
         lda #<HDLR
@@ -2715,8 +2791,9 @@ tl_playok:
         sta syncn
         sta blkstat
         cli
-tl_nextfile:
-        ; leer la CABECERA entera (192 bytes) en el bufer de cinta (828)
+        rts
+; leer un bloque de 192 bytes en el bufer de cinta (C=1 si bueno)
+tl_rdbuf:
         lda #<TBUF
         sta dest
         lda #>TBUF
@@ -2725,10 +2802,7 @@ tl_nextfile:
         sta maxst
         lda #$00
         sta maxst+1
-        jsr read_block
-        lda tstop
-        beq tl_hdrnostop    ; sin abort -> seguir
-        jmp tl_break        ; RUN/STOP durante la lectura de cabecera
+        jmp read_block
 tl_hdrnostop:
         bcs tl_hdrok
         jmp tl_err
@@ -2738,9 +2812,9 @@ tl_hdrok:
         bne tl_no5
         jmp tl_err          ; fin de cinta logico: FILE NOT FOUND
 tl_no5: and #$FD
-        cmp #$01
-        beq tl_prg          ; 1 (reubicable) o 3 (absoluto): programa
-        jmp tl_nextfile     ; otro bloque (fichero de datos): seguir buscando
+        cmp ttipo
+        beq tl_prg          ; programa: 1 (reubicable) o 3 (absoluto); datos: 4
+        jmp tl_nextfile     ; otro tipo: seguir buscando
 tl_prg: lda TBUF+1
         sta startlo
         lda TBUF+2
@@ -2778,6 +2852,9 @@ tl_skip:
         bne tl_break        ; RUN/STOP mientras se salta un fichero
         jmp tl_nextfile
 tl_match:
+        lda ttipo
+        cmp #$04
+        beq tl_dat          ; fichero de datos: los bloques se leen con CHRIN
         lda tverify
         sta KVERCK          ; restaurar VERIFY para el bloque de datos
         jsr tm_off
@@ -2835,6 +2912,11 @@ tl_break:
         lda #$00
         sec
         jmp STOP            ; RUN/STOP durante la carga: BREAK y vuelta a READY
+tl_dat: jsr tl_restore
+        lda #192
+        sta BUFPT           ; bufer vacio: el primer CHRIN lee un bloque
+        clc
+        rts
 tl_restore:
         sei
         lda #$7F
@@ -3803,29 +3885,9 @@ wcp_s:
 ; cada copia termina con 78 pulsos cortos.
 ; ------------------------------------------------------------
 tape_save:
-        ; --- PRESS RECORD & PLAY ON TAPE + esperar sense ($01 bit4) ---
-        lda $01
-        and #$10
-        beq ts_playok       ; bit4=0 -> tecla ya pulsada
-        bit KMSGFL
-        bpl ts_waitp        ; mensajes off (cargador) -> esperar en silencio
-        lda #<MRECORD
-        ldy #>MRECORD
-        jsr STROUT
-ts_waitp:
-        lda $01
-        and #$10
-        bne ts_waitp        ; esperar a bit4=0
-ts_playok:
+        jsr ts_rec          ; PRESS RECORD & PLAY ON TAPE y esperar
         jsr KSAVMSG         ; "SAVING <nombre>" si los mensajes ON
-        jsr tp_blank
-        ; motor on + deshabilitar el jiffy (timer A) durante la escritura
-        lda $01
-        and #$DF
-        sta $01             ; motor on (bit5=0)
-        lda #$01
-        sta $DC0D           ; deshabilitar IRQ de timer A
-        lda $DC0D           ; limpiar flags pendientes
+        jsr tw_on
         ; guardar el inicio (el bloque de cabecera machaca wptr=KSAVPTR)
         lda KSAVPTR
         sta tsstart
@@ -3846,35 +3908,10 @@ ts_playok:
         sta TBUF+3          ; fin+1
         lda KLDPTR+1
         sta TBUF+4
-        ldy #$00
-ts_nm:  lda #$20
-        cpy KFNLEN
-        bcs ts_put          ; pasado el nombre: espacio
-        lda (KFNADR),Y
-ts_put: sta TBUFN,Y
-        iny
-        cpy #192-5
-        bcc ts_nm
+        jsr ts_name
         ; --- bloque de CABECERA: guia de $6A00 pulsos (unos 10 s), 79 entre copias ---
-        lda #<TBUF
-        sta wptr
-        lda #>TBUF
-        sta wptr+1
-        lda #<(TBUF+192)
-        sta wend
-        lda #>(TBUF+192)
-        sta wend+1
-        lda #$00
-        sta wpad0
-        lda #<$6A00
-        sta wlcnt
-        lda #>$6A00
-        sta wlcnt+1
-        lda #79
-        sta wleader2
-        lda #$00
-        sta wleader2+1
-        jsr tape_wblock
+        lda #$6A
+        jsr tw_tbuf
         ; pausa de ~0,33 s entre cabecera y datos (linea quieta, motor en marcha)
         ldy #$00
         ldx #$00
@@ -3891,26 +3928,81 @@ ts_pau: dex
         sta wend            ; fin+1
         lda KLDPTR+1
         sta wend+1
-        lda #$00
-        sta wpad0
-        lda #<$1500
-        sta wlcnt
-        lda #>$1500
-        sta wlcnt+1
-        lda #79
-        sta wleader2
-        lda #$00
-        sta wleader2+1
-        jsr tape_wblock
-        ; motor off + rehabilitar el jiffy (timer A)
-        lda $01
-        ora #$20
-        sta $01             ; motor off (bit5=1)
-        lda #$81
-        sta $DC0D           ; rehabilitar IRQ de timer A
-        jsr tp_show
+        lda #$15
+        jsr tw_guia
+        jsr tw_off
         clc
         rts
+
+; motor parado, jiffy de nuevo y pantalla encendida
+tw_off: jsr tm_off
+        lda #$81
+        sta $DC0D           ; rehabilitar IRQ de timer A
+        jmp tp_show
+
+
+; CHRIN de la cinta: A = siguiente byte; ST=64 si le sigue un 0 (fin).
+; Conserva X e Y. En la marca de fin devuelve un retorno sin avanzar y ST
+; sigue a 64, para que INPUT# termine la linea como en el C64 (alli GET#
+; devuelve 0 en ese punto; aqui tambien el retorno).
+tchrin: txa
+        pha
+        tya
+        pha
+        jsr tlee            ; leer un bloque si el bufer esta vacio
+        bne @dato
+        lda #$0D            ; ya en la marca de fin
+        bne @fin
+@dato:  iny
+        sty BUFPT
+        pha
+        jsr tlee            ; mirar adelante (lee el bloque siguiente si hace falta)
+        bne @dev
+        lda #$40            ; le sigue la marca de fin: fin de fichero
+        sta KSTATUS         ; (OPEN deja ST a 0; despues del fin sigue a 64)
+@dev:   pla
+@fin:   sta KSERT
+        pla
+        tay
+        pla
+        tax
+        lda KSERT
+        clc
+        rts
+; nombre de 16 (SETNAM) y relleno con espacios hasta el final de la cabecera
+ts_name:
+        ldy #$00
+ts_nm:  lda #$20
+        cpy KFNLEN
+        bcs ts_put          ; pasado el nombre: espacio
+        lda (KFNADR),Y
+ts_put: sta TBUFN,Y
+        iny
+        cpy #192-5
+        bcc ts_nm
+        rts
+
+; si el bufer se acabo, leer el siguiente bloque de datos (BUFPT=1). Un
+; bloque ilegible se toma como fin de fichero. tl_restore conserva C.
+; Sale con Y=BUFPT, A=TBUF,Y y Z segun A.
+tlee:   lda BUFPT
+        cmp #192
+        bcc @r
+        jsr tl_start
+        jsr tl_rdbuf
+        jsr tl_restore
+        bcs @ok
+        lda #$00
+        sta TBUF+1          ; ilegible: fin
+@ok:    lda #$01
+        sta BUFPT
+        lda tstop
+        beq @r
+        jmp tl_break        ; RUN/STOP
+@r:     ldy BUFPT
+        lda TBUF,Y
+        rts
+
 
 
 
@@ -3993,6 +4085,9 @@ KRAMTAS:
         lda #$3C
         sta $B2
         rts
+; mensajes de VERIFY (aqui por espacio)
+KVMSG:  .byte "VERIFY",0
+KVOK:   .byte $0D,"OK",0
 
 ; texto que SHIFT+RUN/STOP mete en el bufer de teclado (aqui por espacio).
 ; Va al final de la isla, pegado a IOINIT: el hueco libre queda delante.
@@ -4085,10 +4180,86 @@ KRTIX:  pla
         pla
         rti
 
-.org $E1DE
+; ============ FICHEROS DE DATOS EN CINTA (OPEN lf,1,sa) ============
+; En el hueco que dejaba la pila temporal del BASIC de Microsoft (sin uso en
+; ROM). Formato observado en el C64 como caja negra y descrito en la
+; documentacion publica (Mapping the C64, 166/828):
+; - OPEN de escritura (SA 1 o 2): cabecera de tipo 4 con el nombre.
+; - Cada bloque de datos: 192 bytes en el bufer de 828, tipo 2 en el primero
+;   y 191 bytes de datos; se graba al llenarse.
+; - CLOSE: un 0 tras el ultimo dato y el bloque en curso; con SA=2, ademas
+;   una cabecera de tipo 5 (fin de cinta).
+; - Lectura (SA 0): busca la cabecera de tipo 4 por nombre; CHRIN devuelve
+;   los datos y pone ST=64 en el byte al que sigue un 0 (mira adelante, y
+;   si el bloque se acaba lee ya el siguiente). Un 0 no se puede guardar.
+.org $E175
+
+; OPEN de cinta: SA=0 lectura; si no, escritura. C=1 y A=codigo si falla
+topen:  lda KSA
+        bne @w
+        lda #$04
+        sta ttipo
+        jmp tl_abrir
+@w:     jsr ts_rec
+        lda #$04
+        sta TBUF            ; cabecera de fichero de datos
+        jsr ts_name
+        jsr tw_cab
+        clc
+        rts
+; grabar el bloque de datos en curso (tipo 2) y empezar otro
+tw_dblk:
+        lda #$02
+        sta TBUF
+        lda #$15            ; guia de $1500 pulsos
+        bne tw_go
+; grabar el bufer como cabecera (guia de $6A00)
+tw_cab: lda #$6A
+tw_go:  ldx #$01
+        stx BUFPT           ; el bufer vuelve a empezar tras el tipo
+        pha
+        jsr tw_on
+        pla
+        jsr tw_tbuf
+        jmp tw_off
+; CHROUT a la cinta: A al bufer; si se llena, se graba. Conserva A, X, Y
+tchrout:
+        sty tsy
+        ldy BUFPT
+        sta TBUF,Y
+        pha
+        iny
+        sty BUFPT
+        cpy #192
+        bcc @x
+        txa
+        pha
+        jsr tw_dblk
+        pla
+        tax
+@x:     pla
+        ldy tsy
+        clc
+        rts
+; CLOSE de un fichero de cinta (A = SA): con SA=0 (lectura) no hace nada
+tclose: beq @x
+        pha
+        ldy BUFPT
+        lda #$00
+        sta TBUF,Y          ; marca de fin tras el ultimo dato
+        jsr tw_dblk
+        pla
+        cmp #$02
+        bne @x
+        lda #$05            ; SA=2: cabecera de fin de cinta, sin nombre
+        sta TBUF
+        lda #$00
+        sta KFNLEN
+        jsr ts_name
+        jmp tw_cab
+@x:     rts
 KIOM9:  .byte "ILLEGAL DEVICE NUMBER",0
-KVMSG:  .byte "VERIFY",0
-KVOK:   .byte $0D,"OK",0
+ .assert * <= $E200, error, "ficheros de cinta: no caben antes del editor ($E200)"
 
 .org $FEC2
 KERRTAB:
