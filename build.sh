@@ -4,7 +4,7 @@
 set -e
 mkdir -p build
 cp upstream/m6502.asm src/flatten.py src/translate.py src/kernal.s \
-   src/rom.s src/basic.cfg src/c64_build.py build/
+   src/huella.s src/rom.s src/basic.cfg src/c64_build.py build/
 cd build
 python3 flatten.py
 python3 translate.py

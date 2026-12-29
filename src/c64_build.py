@@ -41,14 +41,17 @@ for k, (pc, dest) in enumerate(starts):
     else:
         n = _tam_total - _off
     _off += n
-    if n > 0 and dest >= 0xE000:
+    if n > 0 and dest >= 0xA000:
         _iv.append((dest, dest + n))
 _iv.sort()
+# El BASIC ($A000-$BFFF) entra en la guarda: la huella de $BFE9 (huella.s)
+# no puede quedar debajo del final del BASIC sin que se aborte el build.
 for (a0, a1), (b0, b1) in zip(_iv, _iv[1:]):
     if a1 > b0:
         raise SystemExit(f"SOLAPE: la seccion ${a0:04X}-${a1 - 1:04X} pisa "
                          f"la que empieza en ${b0:04X} ({a1 - b0} bytes de mas)")
-_huecos = [(a1, b0 - a1) for (a0, a1), (b0, b1) in zip(_iv, _iv[1:]) if b0 > a1]
+_ivk = [iv for iv in _iv if iv[0] >= 0xE000]
+_huecos = [(a1, b0 - a1) for (a0, a1), (b0, b1) in zip(_ivk, _ivk[1:]) if b0 > a1]
 print("KERNAL libre: %d bytes; huecos mayores: %s" % (
     sum(n for _, n in _huecos),
     ", ".join("$%04X:%d" % h for h in sorted(_huecos, key=lambda h: -h[1])[:5])))

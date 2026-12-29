@@ -1599,3 +1599,32 @@ B); nadie miro el codigo de la ROM original.
 
 El comparador ciego (AUDITORIA_SIMILITUD.md) no se ha vuelto a pasar:
 necesita la ROM original.
+
+## 30. Huella fija de las ROMs para los emuladores (29 dic 2026)
+
+Issue #4. vc64web (VirtualC64) reconoce una ROM por unos pocos bytes en un
+offset fijo; los primeros bytes de estas ROMs cambian en cada version. Se
+pone una huella estable, documentada en el README ("Identifying the ROMs"):
+
+- BASIC, $BFE9 (offset $1FE9): `PBAS`, la version en ASCII y un 0. La
+  version es la fecha de publicacion, AAAA.MM.DD, a mano en `src/huella.s`.
+  No es el hash del commit: el binario va dentro del commit y el build tiene
+  que ser reproducible.
+- KERNAL, $FFF6 (offset $1FF6): `PKRN`, sin version. El build da 20-22 bytes
+  libres en todo el KERNAL y el mayor hueco era este, de 4 bytes. El rango
+  que proponia el issue ($E174-$E1DD) lo ocupa desde 7628f69 el OPEN de
+  cinta de datos.
+- Los tres primeros bytes difieren entre ROMs (vc64web compara 3).
+
+`c64_build.py`: la guarda de solapes solo miraba $E000-$FFFF; ahora cubre
+tambien el BASIC, asi que si el BASIC crece hasta $BFE9 el build se aborta
+(control negativo: con la huella en $BFE0, "SOLAPE: la seccion $A000-$BFE8
+pisa la que empieza en $BFE0"). El recuento de bytes libres sigue siendo
+solo del KERNAL.
+
+Solo cambian 14 bytes del BASIC y 4 del KERNAL, antes a cero. Ningun codigo
+los lee ni salta a ellos. Nota: el BASIC de serie tiene la entrada de EXP en
+$BFED; aqui EXP no esta ahi (saltar a $BFED ya fallaba), pero la huella
+impide colocarla en esa direccion en el futuro.
+
+Prueba: `tests/test_huella.py` (formato y arranque con la huella puesta).

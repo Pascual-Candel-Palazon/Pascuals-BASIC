@@ -105,6 +105,7 @@ A efectos del repo actual cuenta como GAP.
 | PRESS PLAY / PRESS RECORD callados dentro de un programa y sin OK | VICE (ROM original) | El C64 los escribe tambien en programa, seguidos de OK. CONTINUIDAD sec. 28. |
 | LOAD"X",8,1 en modo directo dejaba 45/46 en $0803 | TEST + VICE (ROM original, caja negra) | `BLOAD` solo fijaba VARTAB con SA=0 y RUN de lo cargado fallaba. Ahora, en modo directo, con cualquier SA. tests/test_load_secundaria.py. CONTINUIDAD sec. 29. |
 | STOP y SCNKEY dejaban $DC00 a 0 | TEST + VICE (ROM original, caja negra) | Un programa BASIC leia el joystick del puerto 2 todo pulsado. STOP no toca el CIA1 y SCNKEY deja 127. tests/test_dc00.py. CONTINUIDAD sec. 29. |
+| Sin huella fija: un emulador no reconoce cada version de las ROMs | TEST + MECH | `PBAS`+version en $BFE9 y `PKRN` en $FFF6 (`src/huella.s`, formato en el README). La guarda de solapes cubre ya el BASIC. tests/test_huella.py. CONTINUIDAD sec. 30. |
 
 
 ## Huecos de compatibilidad encontrados en esta auditoria

@@ -141,6 +141,27 @@ verification method, lessons learned, roadmap) lives in
 x64sc -kernal bin/kernal_c64.bin -basic bin/basic_c64.bin -chargen bin/chargen.bin
 ```
 
+## Identifying the ROMs
+
+Each ROM carries a fixed fingerprint, so an emulator can recognize every
+release with one entry per ROM instead of one per build. The format is
+stable:
+
+| ROM | File offset | Address | Contents |
+|---|---|---|---|
+| `basic_c64.bin` | `$1FE9` | `$BFE9` | `PBAS`, then the version in ASCII, then a `$00` byte |
+| `kernal_c64.bin` | `$1FF6` | `$FFF6` | `PKRN` |
+
+- The first three bytes differ between the two ROMs (`PBA` / `PKR`).
+- The version is the release date as `YYYY.MM.DD` (at most 18 characters).
+  It is set by hand in `src/huella.s` for each release, so the build stays
+  reproducible.
+- The KERNAL has no version string: only these 4 bytes are free in it. Both
+  ROMs are released together, so the BASIC version applies to the pair.
+- No code reads or calls these bytes. The build aborts if code ever grows
+  over them.
+- `chargen.bin` has no fingerprint.
+
 ## Building
 
 Requirements: `python3`, `cc65`, and `py65` for the tests
@@ -149,7 +170,7 @@ Requirements: `python3`, `cc65`, and `py65` for the tests
 ```
 ./build.sh        # builds into build/ and copies the ROMs to bin/
 cd tests
-./run_all.sh      # full suite: 27 tests (slow under py65, about 35 minutes)
+./run_all.sh      # full suite: 30 tests (slow under py65, about 35 minutes)
 python3 test_humo.py   # or any single test_*.py
 cd ..
 sh tests/run_vice.sh   # end-to-end serial bus test in VICE (needs x64sc,
