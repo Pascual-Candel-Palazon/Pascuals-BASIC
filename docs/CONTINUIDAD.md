@@ -21,8 +21,8 @@ real.
   (v1.1, 1978), configurado para CBM (`REALIO=3`).
 - KERNAL: **sala limpia**, escrito desde cero a partir de interfaces y
   comportamiento observable documentados publicamente.
-- Chargen actual: puente temporal de **MEGA65 open-roms** (`bin/chargen.bin`).
-  Pendiente: chargen propio.
+- Chargen: derivado de la ROM de caracteres del C64 (901225-01) con
+  retoques (`bin/chargen.bin`, ver `licenses/chargen/NOTICE.md` y sec. 31).
 
 ---
 
@@ -1628,3 +1628,25 @@ $BFED; aqui EXP no esta ahi (saltar a $BFED ya fallaba), pero la huella
 impide colocarla en esa direccion en el futuro.
 
 Prueba: `tests/test_huella.py` (formato y arranque con la huella puesta).
+
+## 31. Juego de caracteres derivado de la ROM del C64 (30 dic 2026)
+
+La fuente PXL (MEGA65 Open ROMs, LGPL) se sustituye por la ROM de
+caracteres original del C64, 901225-01, con retoques. Motivo: las letras
+y algunos graficos de la PXL difieren de los originales y eso cambia el
+aspecto de los programas.
+
+- Redibujados: mayusculas A E F G J K Q R S W, digitos 1-7 y 9,
+  minusculas b d l. Las mayusculas y digitos se copian tambien al juego 2
+  (en la ROM original son compartidos entre juegos).
+- Mitades inversas regeneradas como NOT de la normal; desaparece la
+  rareza de la @ inversa (codigo 128) de la ROM original.
+- b y d empiezan en la fila 0; f h k l t en la fila 1, como en el original.
+- 3902 de 4096 bytes identicos a la 901225-01.
+- Fuera de la licencia MIT. Base legal y procedencia en
+  `licenses/chargen/NOTICE.md`. Se retiran los textos LGPL de la PXL.
+- Ningun codigo depende de la forma de los glifos (el KERNAL y los tests
+  trabajan con codigos de pantalla).
+
+Prueba: `tests/test_chargen.py` (SHA-256 fijo, inversas = NOT, juegos
+coherentes).

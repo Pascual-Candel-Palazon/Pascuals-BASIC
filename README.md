@@ -123,7 +123,6 @@ verification method, lessons learned, roadmap) lives in
 
 ## Roadmap
 
-- Own character generator (chargen) to replace the temporary borrowed one
 - Linear string garbage collector: the BASIC inherits Microsoft's
   original quadratic GC (long pauses with thousands of strings). To be
   improved using the published algorithm (back-pointer technique),
@@ -170,7 +169,7 @@ Requirements: `python3`, `cc65`, and `py65` for the tests
 ```
 ./build.sh        # builds into build/ and copies the ROMs to bin/
 cd tests
-./run_all.sh      # full suite: 30 tests (slow under py65, about 35 minutes)
+./run_all.sh      # full suite: 31 tests (slow under py65, about 35 minutes)
 python3 test_humo.py   # or any single test_*.py
 cd ..
 sh tests/run_vice.sh   # end-to-end serial bus test in VICE (needs x64sc,
@@ -194,12 +193,13 @@ regression.
 - **KERNAL** (`$E200+`): written from scratch for this project, from the
   documented public interface and observable behavior. Strict policy in
   `docs/PROCEDENCIA.md`.
-- **CHARGEN** (`bin/chargen.bin`): the PXL font from MEGA65 Open ROMs
-  (created by Retrofan), included verbatim under **LGPL-3.0-or-later**.
-  This is the only non-MIT component; details and full license text in
-  `licenses/chargen/`. Temporary bridge, pending replacement by an own set.
+- **CHARGEN** (`bin/chargen.bin`): derived on purpose from the original
+  C64 character ROM (901225-01), with some letters and digits redrawn, so
+  that programs keep their exact look. It is not covered by the MIT
+  license; origin, changes and legal basis in `licenses/chargen/NOTICE.md`.
 
-Development never consults disassembled original ROMs. The original
+Apart from the character generator above, development never consults
+disassembled original ROMs. The original
 ROMs that ship with VICE are only used as an opaque emulated peripheral
 (the 1541 drive, to test the IEC bus) and by a blind comparator that
 reports metrics without exposing their content (`tools/comparador_ciego.py`,
@@ -210,5 +210,5 @@ verification is left to an independent third party.
 
 - Own code (KERNAL, scripts, tests): MIT (`LICENSE`)
 - BASIC: Microsoft's MIT (`upstream/LICENSE-microsoft`)
-- `chargen.bin`: MEGA65 Open ROMs PXL font (Retrofan), **LGPL-3.0-or-later**
-  (see `licenses/chargen/`)
+- `chargen.bin`: derived from the C64 character ROM, not under the MIT
+  license (see `licenses/chargen/NOTICE.md`)
