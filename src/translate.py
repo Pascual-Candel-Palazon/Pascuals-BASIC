@@ -604,6 +604,18 @@ if C64:
     # indice 0, "?NEXT WITHOUT FOR". El C64 da el mensaje correcto
     # (comprobado en VICE con la ROM original: INPUT#15,A en directo da
     # ?ILLEGAL DIRECT), asi que se guarda X alrededor de la llamada.
+    # Delta C64: CMD/PRINT#, INPUT# y GET# no miraban el acarreo de
+    # CHKOUT/CHKIN, asi que un fichero no abierto, o el teclado como salida,
+    # no daba error (PRINT#5 sin OPEN5 escribia en pantalla). El C64 da
+    # ?FILE NOT OPEN, ?NOT INPUT FILE o ?NOT OUTPUT FILE (comprobado en VICE
+    # con la ROM original como caja negra). BCHKIN/BCHKOUT (kernal.s) llaman
+    # a $FFC6/$FFC9 y, si hay error, van a KIOERR.
+    _rep("\tJSR\tCQOOUT\t;CHECK AND OPEN OUTPUT CHANNL.\n",
+         "\tJSR\tBCHKOUT\t;[C64] CHKOUT; con error, el mensaje\n")
+    _rep("\tJSR\tCQOIN\t;GET CHANNEL OPEN FOR INPUT.\n",
+         "\tJSR\tBCHKIN\t;[C64] CHKIN; con error, el mensaje\n")
+    _rep("\tJSR\tCQOIN\t;GO WHERE COMMODORE CHECKS IN OPEN.\n",
+         "\tJSR\tBCHKIN\t;[C64] CHKIN; con error, el mensaje\n")
     _rep("\tJSR\tCQCCHN\t;CLOSE IT.\n",
          "\tTXA\t;[C64] CLRCHN destruye X, que es el codigo de error\n"
          "\tPHA\t\n\tJSR\tCQCCHN\t;CLOSE IT.\n\tPLA\t\n\tTAX\t\n")

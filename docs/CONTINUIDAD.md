@@ -1568,8 +1568,8 @@ Comparador ciego: propio vs C64 KERNAL 515 -> 507 bytes en coincidencias de
   rellenan; el C64 pone lo que tengan sus punteros. Nadie los lee.
 - El C64 graba la cabecera de fin de cinta sin parar el motor tras el
   ultimo bloque; aqui hay una pausa entre los dos.
-- CHKIN de un fichero abierto para escribir (o CHKOUT de uno de lectura) no
-  da NOT INPUT FILE / NOT OUTPUT FILE.
+- ~~CHKIN de un fichero abierto para escribir (o CHKOUT de uno de lectura) no
+  da NOT INPUT FILE / NOT OUTPUT FILE.~~ Resuelto en la seccion 32.
 
 ## 29. LOAD"X",8,1 en modo directo y $DC00 tras STOP (6 dic 2026)
 
@@ -1650,3 +1650,50 @@ aspecto de los programas.
 
 Prueba: `tests/test_chargen.py` (SHA-256 fijo, inversas = NOT, juegos
 coherentes).
+
+## 32. NOT INPUT FILE / NOT OUTPUT FILE y errores de canal en el BASIC (1 ene 2027)
+
+Valores de un C64 de serie medidos en VICE como caja negra (nivel B), con
+la tabla de ficheros puesta a mano (601/611/621, 152) y CHKIN/CHKOUT
+llamados por SYS con 780-783. Nadie miro el codigo de la ROM original.
+
+- CHKIN: cinta abierta para escribir da C=1, A=6 (NOT INPUT FILE). Teclado,
+  pantalla y cinta de lectura, sin error.
+- CHKOUT: teclado, o cinta abierta para leer, da C=1, A=7 (NOT OUTPUT
+  FILE). Pantalla y cinta de escritura, sin error.
+- Sin error, Y se conserva; con error, 153/154 no cambian.
+- El BASIC da el mensaje: PRINT#5 y CMD5 sin OPEN5 dan ?FILE NOT OPEN,
+  INPUT#5 y GET#5 en un programa ?FILE NOT OPEN ERROR IN 10,
+  `OPEN1,0:PRINT#1` y `OPEN1,0:CMD1` ?NOT OUTPUT FILE.
+
+Aqui fallaban dos cosas:
+
+1. **CHKIN/CHKOUT no miraban el sentido del fichero.** Ahora lo hacen. La
+   tabla guarda la secundaria tal cual (0 = lectura en cinta, como en
+   topen); el C64 la guarda con $60 anadido (OPEN2,3,5 deja 101 en 621,
+   aqui 5). Esa diferencia queda: solo se ve con PEEK.
+2. **El BASIC ignoraba el acarreo de CHKIN/CHKOUT.** CMD/PRINT#, INPUT# y
+   GET# llamaban a $FFC6/$FFC9 y seguian. `PRINT#5,"X"` sin OPEN5
+   escribia "X" en pantalla, sin error; lo mismo CMD5. Ahora llaman a
+   BCHKIN/BCHKOUT (kernal.s, junto a KIOERR), que llaman a $FFC6/$FFC9 y
+   con error van a KIOERR. $FFC6/$FFC9 no cambian para el codigo maquina.
+   Parche en translate.py.
+
+Espacio: las tres copias de LISTEN + secundaria + nombre + UNLISTEN de
+OPEN, LOAD y SAVE pasan a una subrutina, KSNAME (47 bytes). KERNAL libre
+segun el build: 16 -> 26 bytes (la seccion 31 anotaba 28; el build de
+bd7020b da 16).
+
+Comparador ciego (AUDITORIA_SIMILITUD.md): sin cambios en las cifras.
+
+Prueba: `tests/test_sentido.py` (10 casos de KERNAL y 7 de BASIC). Contra
+las ROMs de antes falla en 10 casos.
+
+### Diferencias que quedan (vistas al medir)
+
+- Sin error, el C64 devuelve en A el dispositivo; aqui A es el fichero
+  logico (X tambien, y eso lo usa el BASIC).
+- **INPUT# de la pantalla se queda esperando.** `10 OPEN4,3:INPUT#4,A$`
+  no vuelve; el C64 lee la linea de pantalla y sigue. Ya pasaba antes de
+  este cambio. Sin corregir.
+

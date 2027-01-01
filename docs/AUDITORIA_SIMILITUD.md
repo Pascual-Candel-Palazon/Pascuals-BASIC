@@ -269,3 +269,13 @@ de la 1541. En la cola del BASIC de Microsoft, la coincidencia de FREMES
 baja de 130 a 25 bytes por lo mismo. Ninguna rutina nueva aparece en el
 listado de coincidencias.
 
+## Repeticion tras NOT INPUT/OUTPUT FILE y KSNAME (1 ene 2027)
+
+Antes (HEAD bd7020b, con el juego de caracteres de la seccion 31, que el
+comparador no mira): propio vs C64 KERNAL Jaccard 0,023; 507 bytes (6,5 %)
+en coincidencias de 8 o mas; maximo 54. VIC-20: 0,011 (240 bytes, maximo
+26). DOS 1541: 0,005. Despues: las mismas cifras. KSNAME, BCHKIN/BCHKOUT y
+las comprobaciones de CHKIN/CHKOUT no aparecen en el listado de
+coincidencias. Los bytes iguales en la misma direccion pasan de 245 a 250
+(3,0 % a 3,1 %) porque el codigo tras OPEN se desplaza.
+

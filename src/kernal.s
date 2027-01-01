@@ -1973,6 +1973,25 @@ KFINDFL:
         rts
 @no:    clc
         rts
+; LISTEN al dispositivo KFA, secundaria A, el nombre (KFNLEN bytes desde
+; KFNADR) y UNLISTEN. La usan OPEN, LOAD y SAVE. Destruye A, X, Y.
+KSNAME: pha             ; secundaria
+        lda KFA
+        jsr KLISTN
+        pla
+        jsr KSECND
+        ldy #$00
+@nm:    cpy KFNLEN
+        beq @nmend
+        tya
+        pha             ; guardar el indice (KISEND destruye Y)
+        lda (KFNADR),Y
+        jsr KCIOUT
+        pla
+        tay             ; restaurar el indice
+        iny
+        bne @nm
+@nmend: jmp KUNLSN
 ; OPEN ($FFC0): registrar el fichero logico en las tablas
 KOPEN:  lda KLA
         bne @ok0
@@ -2009,23 +2028,9 @@ KOPEN:  lda KLA
         bcc @done
         lda #$00
         sta KSTATUS     ; estado limpio al iniciar la transaccion serie
-        lda KFA
-        jsr KLISTN
         lda KSA
         ora #$F0        ; OPEN + canal
-        jsr KSECND
-        ldy #$00
-@nm:    cpy KFNLEN
-        beq @nmend
-        tya
-        pha             ; guardar el indice (KISEND destruye Y)
-        lda (KFNADR),Y
-        jsr KCIOUT
-        pla
-        tay             ; restaurar el indice
-        iny
-        bne @nm
-@nmend: jsr KUNLSN
+        jsr KSNAME
         lda KSTATUS
         bpl @done       ; bit7 claro: dispositivo respondio
         dec KLDTND      ; no presente: quitar la entrada de fichero recien anadida
@@ -2081,17 +2086,18 @@ KCLOSE: pha             ; guardar num de fichero logico
 @nada:  clc
         rts
 ; CHKIN ($FFC6): X = fichero logico -> canal de entrada
+; Errores: 3 no abierto, 6 NOT INPUT FILE (cinta abierta para escribir).
 KCHKIN: txa
         pha             ; el fichero logico vuelve en X (el BASIC hace STX CHANNL)
         jsr KFINDFL
-        bcs @hay
-        pla
-        tax
-        lda #$03        ; error 3: fichero no abierto
-        sec
-        rts
-@hay:   lda KFAT,X
-        sta KDFLTN      ; dispositivo de entrada = el del fichero
+        bcc KCHKE3
+        lda KFAT,X
+        cmp #$01
+        bne @hay
+        lda KSAT,X      ; cinta: secundaria 0 = lectura
+        bne KCHKE6
+        lda #$01
+@hay:   sta KDFLTN      ; dispositivo de entrada = el del fichero
         cmp #$04
         bcc @done       ; no serie: listo
         lda KSAT,X      ; leer secundaria ANTES (KTALK->KISEND destruye X)
@@ -2106,17 +2112,20 @@ KCHKIN: txa
         clc
         rts
 ; CHKOUT ($FFC9): X = fichero logico -> canal de salida
+; Errores: 3 no abierto, 7 NOT OUTPUT FILE (teclado, o cinta abierta para
+; leer). Como en el C64, Y se conserva si no hay error.
 KCHKOUT: txa
         pha             ; el fichero logico vuelve en X (el BASIC hace STX CHANNL)
         jsr KFINDFL
-        bcs @hay
-        pla
-        tax
-        lda #$03
-        sec
-        rts
-@hay:   lda KFAT,X
-        sta KDFLTO      ; dispositivo de salida = el del fichero
+        bcc KCHKE3
+        lda KFAT,X
+        beq KCHKE7      ; teclado: solo entrada
+        cmp #$01
+        bne @hay
+        lda KSAT,X      ; cinta: secundaria 0 = lectura
+        beq KCHKE7
+        lda #$01
+@hay:   sta KDFLTO      ; dispositivo de salida = el del fichero
         cmp #$04
         bcc @done       ; no serie: listo
         lda KSAT,X      ; leer secundaria ANTES (KLISTN->KISEND destruye X)
@@ -2129,6 +2138,17 @@ KCHKOUT: txa
 @done:  pla
         tax
         clc
+        rts
+; salidas de error de CHKIN/CHKOUT: el fichero logico sale de la pila a X
+KCHKE7: ldy #$07        ; NOT OUTPUT FILE
+        .byte $2C       ; (BIT abs: salta la instruccion siguiente)
+KCHKE6: ldy #$06        ; NOT INPUT FILE
+        .byte $2C
+KCHKE3: ldy #$03        ; fichero no abierto
+        pla
+        tax
+        tya
+        sec
         rts
 
 ; ------------------------------------------------------------
@@ -2342,22 +2362,8 @@ KLOAD:  sta KVERCK
         sta KSTATUS
         jsr KSRCHMSG        ; "SEARCHING FOR <nombre>" si los mensajes ON
         ; 1) enviar el nombre por el canal de OPEN (secundaria $F0|SA)
-        lda KFA
-        jsr KLISTN
         lda #$F0            ; LOAD usa siempre el canal 0 (OPEN)
-        jsr KSECND
-        ldy #$00
-@nm:    cpy KFNLEN
-        beq @nmend
-        tya
-        pha
-        lda (KFNADR),Y
-        jsr KCIOUT
-        pla
-        tay
-        iny
-        bne @nm
-@nmend: jsr KUNLSN
+        jsr KSNAME
         ; 2) TALK + TKSA ($60) para leer
         lda KFA
         jsr KTALK
@@ -2442,22 +2448,8 @@ KSAVE:  stx KLDPTR          ; fin+1
 @ser:   lda #$00
         sta KSTATUS
         ; 1) enviar el nombre (canal OPEN, secundaria $F0|SA)
-        lda KFA
-        jsr KLISTN
         lda #$F1            ; SAVE usa el canal 1 (OPEN)
-        jsr KSECND
-        ldy #$00
-@nm:    cpy KFNLEN
-        beq @nmend
-        tya
-        pha
-        lda (KFNADR),Y
-        jsr KCIOUT
-        pla
-        tay
-        iny
-        bne @nm
-@nmend: jsr KUNLSN
+        jsr KSNAME
         lda KSTATUS
         and #$80            ; ¿dispositivo no presente?
         beq @datch
@@ -2563,6 +2555,16 @@ KDIRMSG:lda #$00
 ; Los mensajes viven aqui, en el KERNAL, porque la ROM del BASIC esta
 ; llena. Texto en ingles descriptivo (interfaz observable, nivel A/B).
 ; ------------------------------------------------------------
+; CHKIN/CHKOUT para INPUT#, GET# y CMD/PRINT#. El C64 da el error del
+; KERNAL como mensaje (?FILE NOT OPEN, ?NOT INPUT FILE, ?NOT OUTPUT FILE;
+; comprobado en VICE con la ROM original como caja negra). $FFC6/$FFC9 no
+; cambian: devuelven el acarreo a quien los llame.
+BCHKIN: jsr $FFC6       ; por el vector ICHKIN (interceptable)
+        bcs KIOERR
+        rts
+BCHKOUT: jsr $FFC9      ; por el vector ICKOUT (interceptable)
+        bcs KIOERR
+        rts
 KIOERR: cmp #$01
         bcs @ok
         lda #$01
