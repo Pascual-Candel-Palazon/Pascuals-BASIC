@@ -139,7 +139,7 @@ KCINT:
         lda $D011
         bmi @p2
         bpl @ntsc       ; volvio a < 256 sin pasar por la 311
-@pal:   inx
+@pal:   jsr KPALT   ; X=1 y temporizador de jiffy PAL (como el C64)
 @ntsc:  stx $02A6
         ; --- limpiar pantalla y color ---
         jsr KCLS
@@ -147,10 +147,7 @@ KCINT:
         lda #$00
         sta KNDX
         sta KRVS
-        sta KCTRL
-        sta KCBM
-        sta KCASE
-        sta KSHIFT
+        sta KCASE       ; (KSHIFT, KCTRL y KCBM los rehace cada escaneo)
         sta KBLON
         sta KBLSW
         sta KLMASK
@@ -158,13 +155,14 @@ KCINT:
         sta KLLEN
         sta KLPOS
         sta KSCRCNT
-        lda #20
-        sta KBLCNT
-        lda #$00
         ldx #$07
 @mx:    sta KMATRIX,X
         dex
         bpl @mx
+        lda #10
+        sta $0289       ; XMAX (649): tamano del bufer de teclado
+        lda #20
+        sta KBLCNT
         rts
 
 ; ------------------------------------------------------------
@@ -571,7 +569,8 @@ tp_tecla:
         rts
 @esp:   pla
         jsr STROUT
-@w:     lda $01
+@w:     jsr BSTOPC      ; RUN/STOP: BREAK y vuelta a READY
+        lda $01
         and #$10
         bne @w
         lda #<KVOK
@@ -735,7 +734,7 @@ KSCNKEY:
         pla
         ; --- al bufer ---
         ldy KNDX
-        cpy #10
+        cpy $0289       ; XMAX (649); POKE 649,0 desactiva el teclado
         bcs @full
         sta KBUF,Y
         inc KNDX
@@ -782,7 +781,7 @@ KSCNKEY:
         bpl @rptst
         bmi @norpt
 @rpok:  ldx KNDX
-        cpx #10
+        cpx $0289       ; XMAX (649)
         bcs @norpt
         sta KBUF,X
         inc KNDX
@@ -1145,26 +1144,28 @@ KUDTIM: inc KTIME+2
         inc KTIME+1
         bne @r
         inc KTIME
-@r:     rts
+@r:     lda $DC01       ; STKEY (145): fila 7 del teclado ($DC00 = $7F tras
+        sta $91         ; SCNKEY), $7F con RUN/STOP sola, como el C64
+        rts
 
 
 ; ------------------------------------------------------------
 ; STOP: Z=1 si RUN/STOP pulsada
 ; ------------------------------------------------------------
-; ISTOP ($0328/$FFE1) tal como lo espera el BASIC PET: si RUN/STOP esta
-; pulsada, rompe la ejecucion saltando a STOP del BASIC (imprime BREAK
-; y vuelve a READY). Si no, devuelve con el flag.
-; No toca el CIA1: mira la fila 7 que el IRQ ya leyo (KSCNKEY, KMATRIX+7).
-; Un C64 de serie deja $DC00 como estaba tras STOP (nivel B, issue #2), y
-; el BASIC llama a STOP entre sentencias: asi PEEK(56320) lee el joystick.
-KSTOP:  lda KMATRIX+7   ; bit 7 = 1 si RUN/STOP pulsada
-        eor #$80        ; bit 7 = 0 si pulsada, como KSTOPRAW
-        and #$80        ; Z=1 si pulsada; si no, A = $80 y Z=0
-        bne @ret        ; no pulsada: volver con el flag
-        lda #$00        ; Z=1 y...
-        sec             ; ...C=1 -> STOP imprime "BREAK" y va a READY
+; STOP ($FFE1, via ISTOP): Z=1 (y C=1) si RUN/STOP esta pulsada sola;
+; si no, Z=0. Mira STKEY ($91), que mantiene UDTIM. No rompe nada: el
+; programa que lo llama decide (comprobado como caja negra: el C64
+; vuelve con Z=1). No toca el CIA1 (issue #2).
+KSTOP:  lda $91
+        cmp #$7F
+        rts
+
+; para el BASIC (ISCNTC, entre sentencias) y la espera de PRESS PLAY: si
+; STOP da Z=1 (C=1), BREAK y vuelta a READY por STOP del BASIC.
+BSTOPC: jsr $FFE1       ; por ISTOP (interceptable)
+        bne @r
         jmp STOP
-@ret:   rts
+@r:     rts
 
 
 ; escribir el bufer de cinta (192 bytes) con una guia de A*256 pulsos
@@ -1381,9 +1382,20 @@ KNMI:   jsr KCBMCHK     ; ¿cartucho CBM80?
 ; RUN/STOP-RESTORE y el BRK por defecto ($FE66).
 KWARM:  ldx #$FF
         txs             ; resetear la pila
-        cli
         jsr KRESTOR     ; restaurar vectores de pagina 3
+        jsr KIOINIT     ; CIAs, SID, temporizador
+        jsr KCINT       ; pantalla limpia, colores y teclado (como el C64)
+        cli
         jmp READY       ; entrada en caliente del BASIC
+
+; CINT, rama PAL: X=1 y temporizador de jiffy de PAL ($4025) en el CIA1,
+; como el C64 (medido como caja negra). IOINIT deja el de NTSC ($4295).
+KPALT:  inx
+        lda #$25
+        sta $DC04
+        lda #$40
+        sta $DC05
+        rts
 
 ; --- tabla ROM de vectores por defecto para pagina 3 ---
 KVECTAB:
@@ -1519,7 +1531,7 @@ KCLRCHN:
 KCLALL:
         lda #$00
         sta KLDTND      ; numero de ficheros abiertos = 0
-        jmp KCLRCHN
+        beq KCLRCHN     ; (Z=1 por el LDA #0)
 
 ; ============================================================
 ; Bus serie IEC (fase 2b). Protocolo desde especificacion publica
@@ -1664,7 +1676,7 @@ KCIOUT: bit KC3PO
         bmi @send
         sec
         ror KC3PO       ; marcar pendiente
-        jmp @store
+        bmi @store      ; (N=1: el ROR mete C=1 en el bit 7)
 @send:  pha
         lda KBSOUR
         clc
@@ -1751,7 +1763,7 @@ KISEND: sta KBSOUR2
         cmp #$40        ; ~55 s (64 x 65536 vueltas de 13 ciclos): la unidad
                         ; puede tardar en hacer RFD (lee o escribe un sector)
         bne @wr
-        jmp @tmout      ; timeout RFD
+        beq @tmout      ; (Z=1: no salto el BNE)
 @ready: bit KEOIF       ; CLOCK ya esta alto desde RTS
         bmi @iseoi
         ; No-EOI: dar tiempo al oyente a entrar en su bucle de recepcion antes
@@ -1769,7 +1781,7 @@ KISEND: sta KBSOUR2
         bne @e1
         inx
         bne @e1
-        jmp @toeoi      ; timeout EOI
+        beq @toeoi      ; (Z=1: no salto el BNE)
 @e1b:   ldx #$00
         ldy #$00
 @e2:    lda SERPRT
@@ -1786,7 +1798,7 @@ KISEND: sta KBSOUR2
         bmi @tmndp
         lda KSTATUS
         ora #$02        ; bit1: timeout de escritura
-        jmp @tmend
+        bne @tmend      ; (A = ST|2, no cero)
 @tmndp: lda KSTATUS
         ora #$80        ; bit7: dispositivo no presente
 @tmend: sta KSTATUS
@@ -1818,7 +1830,7 @@ KISEND: sta KBSOUR2
         bne @fr
         inx
         bne @fr
-        jmp @tmout      ; timeout de frame-ack
+        beq @tmout      ; (Z=1: no salto el BNE)
 @ok:    lsr KEOIF
         plp
         clc
@@ -1869,7 +1881,7 @@ KACPTR: php                 ; sin IRQ durante el byte; al salir se
         lda KSERHI
         cmp #$40            ; ~55 s (64 x 65536 vueltas de 13 ciclos): la
         bne @w1             ; unidad puede estar leyendo un sector
-        jmp @to             ; dispositivo no presente
+        beq @to         ; (Z=1: no salto el BNE)
 @rfd:   jsr KDATHI          ; soltar DATA = RFD (listo para datos)
         ; 2) Esperar CLOCK bajo (el talker baja CLOCK para empezar los bits).
         ;    Si retiene CLOCK alto mas de 200 us -> EOI (ultimo byte). Ventana
@@ -1925,7 +1937,7 @@ KACPTR: php                 ; sin IRQ durante el byte; al salir se
         bne @bhi
         inx
         bne @bhi
-        jmp @to
+        beq @to         ; (Z=1: no salto el BNE)
 @smp:   ror KBSOUR2         ; meter el bit DATA (C ya = DATA), LSB primero
         ldx #$00
         ldy #$00
@@ -1936,7 +1948,7 @@ KACPTR: php                 ; sin IRQ durante el byte; al salir se
         bne @blo
         inx
         bne @blo
-        jmp @to
+        beq @to         ; (Z=1: no salto el BNE)
 @nxt:   dec KBITCNT
         bne @bit
         jsr KDATLO          ; reconocer byte recibido (DATA bajo)
@@ -2033,6 +2045,8 @@ KOPEN:  lda KLA
         bcc @done
         lda #$00
         sta KSTATUS     ; estado limpio al iniciar la transaccion serie
+        ldx KFNLEN      ; sin nombre: nada por el bus hasta CHKIN/CHKOUT o
+        beq @done       ; CLOSE (el C64 tampoco envia nada)
         lda KSA
         ora #$F0        ; OPEN + canal
         jsr KSNAME
@@ -2189,8 +2203,7 @@ BOPEN:  lda #$01
 ; CLOSE lfn
 BCLOSE: jsr GETBYT      ; fichero logico -> X
         txa
-        jsr $FFC3       ; CLOSE via vector ICLOSE (interceptable)
-        rts
+        jmp $FFC3       ; CLOSE via vector ICLOSE (interceptable)
 
 ; ------------------------------------------------------------
 ; Parsers del lado BASIC para LOAD y SAVE. Igual que OPEN, el MS los
@@ -2411,7 +2424,7 @@ KLOAD:  sta KVERCK
         bne @vrf
         ldy #$00
         sta (KLDPTR),Y
-        jmp @next
+        beq @next       ; (Z=1 por el LDY #0)
 @vrf:   ldy #$00
         cmp (KLDPTR),Y
         beq @next
@@ -2973,8 +2986,7 @@ skip_block:
         jsr do_copy         ; copia 1: descartar
         lda #$00
         sta tstore
-        jsr do_copy         ; copia 2: descartar
-        rts
+        jmp do_copy         ; copia 2: descartar
 
 read_block:
         lda dest
@@ -3109,7 +3121,7 @@ dcwait:
         lda #$00
         sta tidle
         sta tidle+1
-        jmp dcwait
+        beq dcwait      ; (Z=1 por el LDA #0)
 dc_idle:
         inc tidle
         bne dc_idchk
@@ -3120,7 +3132,7 @@ dc_idchk:
         lda tidle+1
         sbc #>DCTMO
         bcc dcwait          ; tidle < DCTMO -> seguir esperando el bloque
-        jmp dcdone          ; timeout: el stream paro -> salir (blkstat=0 = fallo)
+        bcs dcdone      ; (C=1: no salto el BCC)
 dc_stop:
         lda #$80
         sta tstop           ; pulsada -> marcar abort y salir del spin
@@ -3390,7 +3402,7 @@ dopar:
 parbaddrop:
         lda #$00
         sta state
-        jmp hd_rti
+        beq hd_rti      ; (Z=1 por el LDA #0)
 okpar:
         lda #$00
         sta bderr           ; byte con paridad buena
@@ -3398,7 +3410,7 @@ okpar:
         jsr blkbyte
         lda #$00
         sta state
-        jmp hd_rti
+        beq hd_rti      ; (Z=1 por el LDA #0)
 framerr:
         lda #$00
         sta state
@@ -3468,14 +3480,14 @@ bb_data:
         lda bval
         ldy #$00
         sta (dest),y
-        jmp bb_dinc
+        beq bb_dinc     ; (Z=1 por el LDY #0)
 bb_merge:
         lda bderr
         bne bb_dinc        ; copia2 con error -> conservar el byte de copia1
         lda bval
         ldy #$00
         sta (dest),y       ; copia2 buena -> sobrescribir copia1
-        jmp bb_dinc
+        beq bb_dinc     ; (Z=1 por el LDY #0)
 bb_vrf:
         ldy #$00
         lda (dest),y
@@ -3522,7 +3534,7 @@ blkend:
         bne be_bad
         lda #$01
         sta blkstat
-        jmp be_rst
+        bne be_rst      ; (Z=0 por el LDA #1)
 be_bad:
         lda #$02
         sta blkstat
@@ -3686,8 +3698,7 @@ wg_n3:
         beq wg_end
         ; wst==1 (flujo de bytes):
         jsr wbytepulse
-        jsr wbyteadv
-        rts
+        jmp wbyteadv
 wg_end:
         lda whalf
         bne wg_end1
@@ -3761,7 +3772,7 @@ wstartbytes:
         bne wsb_c2
         lda #$80            ; copia 1: countdown $89..$81
         sta wcmask
-        jmp wsb_c3
+        bne wsb_c3      ; (Z=0 por el LDA #$80)
 wsb_c2:
         lda #$00            ; copia 2: countdown $09..$01
         sta wcmask
@@ -3840,7 +3851,7 @@ wba_cd:
 wba_cd2data:
         lda #$01
         sta wbph
-        jmp wba_loaddata
+        bne wba_loaddata; (Z=0 por el LDA #1)
 wba_data:
 wba_loaddata:
         lda wptr            ; si wptr < wend -> dato; si no -> checksum
@@ -4135,13 +4146,14 @@ KIOINIT:
         lda #$7F
         sta $DC0D
         sta $DD0D
-        lda $DC0D       ; limpiar pendientes
-        lda $DD0D
+        lda $DD0D       ; limpiar la NMI pendiente (la IRQ la limpia el
+                        ; propio manejador)
         ; CIA1: puerto A salida (filas), puerto B entrada (columnas)
         lda #$FF
         sta $DC02
         lda #$00
         sta $DC03
+        sta $D418       ; volumen del SID a 0, como el C64
         ; CIA2 puerto A: banco VIC 0 (bits 0-1 = 11)
         lda #$3F
         sta $DD02

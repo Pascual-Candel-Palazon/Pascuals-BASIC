@@ -18,6 +18,7 @@ def emite(teclas_set):
     mq = Maquina(teclas_matriz=t)
     for i in range(16):
         mq.mem.write(0x0293 + i, [0])
+    mq.mem.write(0x0289, [10])      # XMAX (649), como lo deja CINT
     for a in (0xC6, 0x02A3, 0x028C, 0x028E, 0x9E, 0x028B,
               0x02A4, 0x02A5, 0x0292):
         mq.mem.write(a, [0])

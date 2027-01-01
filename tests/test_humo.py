@@ -56,6 +56,7 @@ def test_transparencia_irq():
     difs = [i for i in range(0x300)
             if ram0[i] != ram1[i] and not (0xA0 <= i <= 0xA2)  # jiffy
             and i not in (0xC5, 0xCB, 0x028D)  # tecla y modificadores (doc.)
+            and i != 0x91                      # STKEY: lo mantiene UDTIM (doc.)
             and not (0x0100 <= i <= 0x01FF)]                   # pila
     return caso("IRQ transparente: registros", regs) & \
            caso("IRQ transparente: RAM (salvo jiffy/pila/estado de teclado)", not difs)

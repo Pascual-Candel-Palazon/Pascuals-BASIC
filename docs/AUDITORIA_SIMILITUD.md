@@ -294,3 +294,15 @@ modificadores (KEYTAB) ya coincidia entera por lo mismo. Ninguna rutina
 nueva (BDATSP, KSC2P, la conversion de CHROUT, el editor) aparece en el
 listado de coincidencias.
 
+## Repeticion tras la seccion 34 de CONTINUIDAD (1 ene 2027)
+
+Antes (HEAD f978d5d): propio vs C64 KERNAL Jaccard 0,025; 556 bytes (7,1 %)
+en coincidencias de 8 o mas; maximo 54; 13 tramos de 10 o mas instrucciones
+iguales en opcodes. Despues: Jaccard 0,025; 556 bytes (7,1 %); maximo 54;
+14 tramos. El nuevo es KIOINIT, 10 instrucciones solo en opcodes (los
+operandos no se comparan en ese recuento): la secuencia LDA #n / STA
+registro que inicializa los puertos de los CIA y ahora tambien pone a 0 el
+volumen del SID. Es el patron de cualquier inicializacion de hardware, y
+los bytes no coinciden (el recuento de bytes no cambia). Los bytes iguales
+en la misma direccion bajan de 257 a 231 por el desplazamiento de codigo.
+

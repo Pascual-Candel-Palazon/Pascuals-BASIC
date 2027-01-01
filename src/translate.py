@@ -626,6 +626,10 @@ if C64:
     # segundos). Mismo tamano. Lo encontro CrispStrobe en su fork
     # (github.com/CrispStrobe/Pascuals-BASIC).
     _rep("CQHTIM = 59460", "CQHTIM = $DC04 ;[C64] CIA1: temporizador A y TOD")
+    # Delta C64: STOP ($FFE1) ya no rompe por su cuenta (el C64 vuelve con
+    # Z=1); el BASIC llama entre sentencias a BSTOPC (kernal.s), que llama a
+    # $FFE1 y, con RUN/STOP pulsada, salta a STOP como antes.
+    _rep("ISCNTC = 65505", "ISCNTC = BSTOPC ;[C64] STOP + BREAK del BASIC")
     # Delta C64: READ busca la sentencia DATA saltando los espacios tras ":"
     # (BDATSP en kernal.s, en el sitio de LDA (TXTPTR),Y + TAX).
     _rep("NOWLIN:\tLDADY\tTXTPTR\t;HOW IS IT?\n\tTAX\t\n",

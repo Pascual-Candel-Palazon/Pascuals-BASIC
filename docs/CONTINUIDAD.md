@@ -1754,3 +1754,85 @@ Comparador ciego: sube por las tablas de teclado SHIFT y C=, que ahora
 coinciden mas con las del original (su contenido lo fija el comportamiento
 de cada tecla). Detalle en AUDITORIA_SIMILITUD.md.
 
+## 34. KERNAL: STOP, arranque en caliente, PAL, SID, XMAX, PRESS PLAY y OPEN sin nombre (1 ene 2027)
+
+Repaso de la lista de conformidad del fork de CrispStrobe
+(github.com/CrispStrobe/Pascuals-BASIC, rama bw/kernal-conformance, con su
+arnes diferencial sobre floooh/chips). Cada punto se midio otra vez aqui
+como caja negra (nivel B): la ROM original en tests/arnes.py y, para el bus
+serie, en VICE con una unidad ausente (la 9). Solo se corrige lo que
+difiere y cabe.
+
+Corregido:
+
+1. **STOP ($FFE1) rompia por su cuenta.** Con RUN/STOP pulsada saltaba a
+   STOP del BASIC, asi que un programa en codigo maquina que lo llamara
+   acababa en BREAK. El C64 vuelve con Z=1. Ahora KSTOP solo compara STKEY
+   ($91) con $7F (Z=1 y C=1 si RUN/STOP esta sola) y vuelve. El BASIC llama
+   a BSTOPC (ISCNTC en translate.py), que llama a $FFE1 y, con Z=1, salta
+   a STOP como antes.
+2. **STKEY ($91)** no se mantenia. UDTIM lo lee de $DC01 (con $DC00 = $7F,
+   como lo deja SCNKEY): $7F con RUN/STOP, $FF sin nada.
+3. **Arranque en caliente (BRK y RUN/STOP+RESTORE)** solo restauraba los
+   vectores y volvia a READY con la pantalla, los colores y la E/S como
+   estuvieran. El C64 deja la pantalla limpia, los colores de arranque y
+   la E/S inicializada, con el programa y las variables intactos. KWARM
+   llama ahora a RESTOR, IOINIT y CINT.
+4. **Temporizador de jiffy en PAL.** IOINIT pone siempre el valor de NTSC
+   ($4295), asi que en PAL TI y TI$ iban un 3,7 % lentos. El C64 pone
+   $4025 en PAL. CINT, al detectar PAL, llama a KPALT, que lo pone.
+   Queda: IOINIT llamado solo, sin CINT, sigue dejando el de NTSC.
+5. **SID en silencio.** IOINIT pone el volumen ($D418) a 0, como el C64
+   (RUN/STOP+RESTORE calla la musica). Sitio: se quita la lectura de $DC0D
+   de IOINIT (la IRQ pendiente la limpia el propio manejador; la de $DD0D
+   se queda, porque sin ella la NMI no vuelve a llegar).
+6. **XMAX (649).** CINT lo pone a 10 y SCNKEY lo usa como limite del
+   bufer, asi que `POKE 649,0` desactiva el teclado, como en el C64.
+7. **RUN/STOP en PRESS PLAY ON TAPE.** La espera de la tecla PLAY no
+   miraba RUN/STOP: aqui se quedaba esperando hasta pulsar PLAY o hacer
+   RUN/STOP+RESTORE. Ahora llama a BSTOPC: BREAK y READY. El C64 da
+   ?BREAK ERROR; aqui sale "BREAK", como con RUN/STOP durante la carga.
+8. **OPEN serie sin nombre** no toca el bus, como el C64: `OPEN1,9` con la
+   unidad ausente ya no da ?DEVICE NOT PRESENT; el error (ST=128) llega
+   con PRINT#, como en el C64. `OPEN15,8,15` tampoco envia nada.
+
+Espacio: 22 bytes en la zona $EA87-$FCE1 cambiando JMP por ramas donde el
+estado de los flags se conoce (salidas por timeout del bus, LDA #0/LDY #0
+seguidos de salto, un ROR que deja N=1) y tres JSR+RTS por JMP; 11 en CINT
+quitando los ceros de KSHIFT, KCTRL y KCBM, que SCNKEY recalcula en cada
+escaneo. KERNAL libre: 16 bytes (sin cambios).
+
+Pruebas: `tests/test_conformidad.py`. `test_humo.py` admite que la IRQ
+escriba $91, y test_teclado, test_case, test_ctrlcodes y test_keymods ponen
+XMAX=10 antes de llamar a SCNKEY sin CINT. En test_vectores, el cartucho de
+prueba acababa con JMP $C01A, fuera del programa: caia en un BRK y el
+arranque en caliente lo devolvia a READY; con la pantalla ya limpia (como
+en el C64) la prueba fallaba. Ahora el bucle salta a si mismo (CrispStrobe
+encontro lo mismo).
+
+Comparador ciego: mismas cifras en bytes. Aparece una coincidencia de 10
+instrucciones solo en opcodes en KIOINIT (secuencia LDA #n / STA registro
+de la inicializacion de los CIA y el SID). Detalle en AUDITORIA_SIMILITUD.md.
+
+### Lo que queda de la lista (medido, sin corregir)
+
+- LOAD"" y SAVE"" a disco: el C64 da ?MISSING FILE NAME (error 8); aqui
+  LOAD busca y SAVE graba. No hay sitio en las zonas de LOAD y SAVE.
+- CHROUT de DEL ($14) a mitad de linea: el C64 junta el resto de la linea;
+  aqui deja un espacio. Va en la zona del editor anterior a $E544, llena.
+- CHR$(8) y CHR$(9) no ponen 657 ($0291) a $80 / 0. El teclado ya respeta
+  el bit 7 de 657; falta que CHROUT lo escriba (misma zona, llena).
+- STOP pulsada: el C64 ademas vacia el bufer de teclado y llama a CLRCHN
+  (vuelve con A=0); aqui A=$7F.
+- Valores de arranque de KOUNT/DELAY (651/652), KEYLOG (655/656, vector de
+  decodificacion del teclado, que aqui no se usa), MSGFLG ($9D, $80 en
+  modo directo) y LNMX ($D5, 39).
+- La tabla de ficheros guarda la secundaria tal cual; el C64 la guarda con
+  $60 y usa $FF para "sin secundaria" (OPEN6,3 deja 255 en 621).
+- UNLSN solo, con la unidad ausente, no pone ST=128 (LISTEN+SECOND+UNLSN
+  si, como el C64).
+- UDTIM no vuelve a 0 a las 24 horas.
+- Los valores por defecto de los vectores de $0314-$0333 y de $0300-$030B,
+  y las direcciones de las rutinas matematicas del BASIC, no son las del
+  C64 (los vectores apuntan a las rutinas propias, que funcionan igual).
+
