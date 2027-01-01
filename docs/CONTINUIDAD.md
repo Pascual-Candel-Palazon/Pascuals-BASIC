@@ -1697,3 +1697,60 @@ las ROMs de antes falla en 10 casos.
   no vuelve; el C64 lee la linea de pantalla y sigue. Ya pasaba antes de
   este cambio. Sin corregir.
 
+## 33. READ tras ": ", RND(0), teclado y graficos entre comillas (1 ene 2027)
+
+Los tres fallos los encontro CrispStrobe en su fork
+(github.com/CrispStrobe/Pascuals-BASIC, ramas bw/read-rnd-dc00-fixes y
+bw/upstream-issues, dic 2026), al probar estas ROMs con VirtualC64 y con un
+arnes propio sobre el nucleo C64 de floooh/chips. Aqui se rehacen desde el
+comportamiento medido, con pruebas propias. Valores del C64 medidos como
+caja negra (nivel B): en VICE y, para el teclado, con la ROM original en
+tests/arnes.py pulsando la matriz. Nadie miro el codigo de la ROM original.
+
+1. **READ tras ": ".** `10 READ A$: DATA X` daba ?OUT OF DATA; el C64 lee
+   X. La busqueda de DATA (DATLOP/NOWLIN) comparaba con el token DATA el
+   byte de justo despues de ":". Ahora NOWLIN llama a BDATSP (kernal.s, en
+   el hueco de $FCD8), que salta los espacios y deja el caracter en A y X.
+   La llamada ocupa los 3 bytes de LDA (TXTPTR),Y + TAX, asi que el BASIC
+   no se desplaza. Nota de CrispStrobe: PTRGET reconoce que le llama la
+   evaluacion de expresiones solo por el byte bajo de la direccion de
+   retorno (ISVRET); si un cambio desplaza el codigo y otro JSR PTRGET
+   acaba con el mismo byte bajo, la variable se lee como una constante
+   cero. Con este arreglo no se mueve nada, pero hay que tenerlo en cuenta
+   en cualquier cambio de tamano del BASIC.
+2. **RND(0)** daba siempre el mismo numero: el fuente lee los
+   temporizadores de la VIA del PET ($E844), que en el C64 es ROM. Ahora
+   CQHTIM apunta al CIA1 ($DC04): temporizador A y reloj TOD. Mismo tamano.
+3. **Teclado y graficos entre comillas.**
+   - Tablas (sin cambio de tamano): SHIFT con + - @ * libra flecha da $DB
+     $DD $BA $C0 $A9 $DE; SHIFT+RETURN $8D; SHIFT+SPC $A0; C= con - * da $DC
+     $DF; C= con la fila 0, 9 0 . : , ; = / flecha <- HOME SPC da lo mismo
+     que SHIFT; CTRL+<- da $06. La matriz completa (64 teclas, sola, SHIFT,
+     C= y CTRL) coincide con la original salvo CTRL+@, que en el C64 da $00:
+     aqui $00 significa "sin caracter". Queda asi.
+   - El bucle de entrada del editor descartaba todo lo de $DB en adelante,
+     asi que esas teclas y pi no llegaban a la pantalla.
+   - KSC2P (linea leida de la pantalla): los codigos $60-$7F daban $E0-$FF;
+     ahora $A0-$BF, como el C64. El $5E (pi) se lee como $FF: dentro de
+     comillas se guarda $FF y fuera es el token de pi (PRINT pi tecleado da
+     3.14159265).
+   - CHROUT imprime $FF como pi.
+   Espacio: la zona anterior a $E544 queda justa. Se ganaron 10 bytes
+   cambiando JMP por ramas donde el estado de los flags se conoce, quitando
+   el trampolin @jdone2 y pasando la conversion PETSCII -> pantalla a EOR
+   (no toca el acarreo). En la zona del editor sobran 7 bytes (antes 0).
+
+Comprobado en VICE contra la original: los graficos entre comillas se
+guardan igual (A6 B0 BA DB DC DD FF DF C1), y la pantalla y el programa de
+`PRINT pi`, `10 A=pi:B$="pi"`+SHIFT SPC, LIST y `PRINT CHR$(255);CHR$(222)`
+son identicos.
+
+KERNAL libre: 26 -> 16 bytes (BDATSP ocupa el hueco de $FCD8).
+
+Pruebas: `tests/test_read_rnd.py` y `tests/test_graficos.py`. Contra las ROMs
+de antes fallan 2 y 29 casos.
+
+Comparador ciego: sube por las tablas de teclado SHIFT y C=, que ahora
+coinciden mas con las del original (su contenido lo fija el comportamiento
+de cada tecla). Detalle en AUDITORIA_SIMILITUD.md.
+

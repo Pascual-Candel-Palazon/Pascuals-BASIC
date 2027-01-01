@@ -313,24 +313,23 @@ KSCROUT:
         bcc @store      ; $20-$3F: identico
         cmp #$60
         bcs @r60
-        sec
-        sbc #$40        ; $40-$5F -> $00-$1F
-        jmp @store
+        eor #$40        ; $40-$5F -> $00-$1F (C=0)
+        bcc @store
 @jd3:   jmp @done
 @r60:   cmp #$80
         bcs @r80
-        sec
-        sbc #$20        ; $60-$7F -> $40-$5F
-        jmp @store
+        eor #$20        ; $60-$7F -> $40-$5F (C=0)
+        bcc @store
 @r80:   cmp #$A0
         bcc @jd3        ; $80-$9F: controles, ya tratados arriba
         cmp #$C0
         bcs @rc0
-        sec
-        sbc #$40        ; $A0-$BF -> $60-$7F (graficos C=)
-        jmp @store
-@rc0:   sec
-        sbc #$80        ; $C0-$FF -> $40-$7F (graficos shift)
+        eor #$C0        ; $A0-$BF -> $60-$7F (graficos C=; C=0)
+        bcc @store
+@rc0:   cmp #$FF
+        bne @nopi
+        lda #$DE        ; $FF es pi, como $DE
+@nopi:  eor #$80        ; $C0-$FE -> $40-$7E (graficos shift)
 @store: ora KRVS        ; inverso: bit 7 si esta activo
         ldy KCOL
         sta (KPNT),Y
@@ -346,7 +345,7 @@ KSCROUT:
         bcc @jd3
         lda #$00        ; wrap: la nueva fila es CONTINUACION
         sta KLNKV
-        jmp @advrow
+        beq @advrow     ; (Z=1 por el LDA)
 @cr:    lda #$00        ; CR apaga inverso, comillas e insercion (documentado)
         sta KRVS
         sta KQTSW
@@ -375,7 +374,7 @@ KSCROUT:
         lda KCOL
         cmp #40
         bcs @cr
-        jmp @done
+        bcc @done
 @home:  ldx #$00        ; cursor a (0,0)
         ldy #$00
         clc
@@ -390,18 +389,18 @@ KSCROUT:
         iny
         sta (KPNT),Y    ; col(y-1) -> col(y)
         dey
-        jmp @ins1
+        bpl @ins1       ; (Y >= KCOL >= 0)
 @ins2:  lda #$20
         sta (KPNT),Y    ; espacio en la columna del cursor
         inc KINSRT      ; modo insercion: lo que se teclee en el hueco
-        jmp @done
+        bne @done       ; (KINSRT no llega a 256)
 @del:   lda KCOL
         beq @done       ; en columna 0 no hay nada que borrar
         dec KCOL
         ldy KCOL
         lda #$20
         sta (KPNT),Y
-        jmp @done
+        bne @done       ; (Z=0 por el LDA)
 @down:  clc
         lda KPNT
         adc #40
@@ -415,7 +414,7 @@ KSCROUT:
         jsr KSCROLL     ; fija KROW=24
         jmp @done
 @up:    lda KROW
-        beq @jdone2     ; ya en la primera linea
+        beq @done       ; ya en la primera linea
         sec
         lda KPNT
         sbc #40
@@ -423,12 +422,11 @@ KSCROUT:
         bcs @uk
         dec KPNT+1
 @uk:    dec KROW
-        jmp @done
+        bpl @done       ; (KROW era >= 1)
 @left:  lda KCOL
-        beq @jdone2     ; en columna 0: nada (sin wrap en v1)
+        beq @done       ; en columna 0: nada (sin wrap en v1)
         dec KCOL
-        jmp @done
-@jdone2: jmp @done
+        bpl @done       ; (KCOL era >= 1)
 @cls:   jsr KCLS
 @done:  pla
         tay
@@ -464,12 +462,19 @@ KSC2P:  cmp #$22
 @r:     rts
 @norm:  and #$7F
 @norm2: cmp #$20
-        bcc @a40        ; sc 0-31 -> PETSCII $41-$5F
+        bcc @a40        ; sc 0-31 -> PETSCII $40-$5F
         cmp #$40
         bcc @r          ; sc $20-$3F: identico
-        adc #$7F        ; sc $40-$7E -> PETSCII $C0+ (C=1: +$80)
+        cmp #$5E
+        beq @pi
+        cmp #$60
+        bcc @c0
+        eor #$40        ; sc $60-$7F -> $A0-$BF (graficos C=, como el C64)
+@c0:    eor #$80        ; sc $40-$5F -> $C0-$DF
         rts
-@a40:   adc #$40        ; (C=0)
+@pi:    lda #$FF        ; pi se lee como $FF, como en el C64
+        rts
+@a40:   eor #$40
         rts
 
 ; apagar el cursor si esta invertido (auxiliar del editor)
@@ -908,9 +913,6 @@ KCHRIN: lda KDFLTN
 @jfin:  jmp @fin
 @alta:  cmp #$C1
         bcc @ctl        ; $80-$C0 (color/inverso/caso altos) via KCHROUT
-        cmp #$DB
-        bcs @bucle
-        jmp @imp        ; $C1-$DA: mayuscula/grafico shifted, imprimir tal cual
 @imp:   jsr KCUROFF
         jsr KCHROUT     ; imprimir (sobrescribe en el cursor)
         jmp @bucle
@@ -1039,14 +1041,14 @@ KCHRIN: lda KDFLTN
 
 ; tabla con shift
 KEYTABS:
-        .byte $94,$0D,$9D,$8C,$89,$8A,$8B,$91  ; INS RET csrLR F8 F2 F4 F6 csrUD
+        .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91  ; INS shift+RET csrLR F8 F2 F4 F6 csrUD
         .byte '#','W'+$80,'A'+$80,'$','Z'+$80,'S'+$80,'E'+$80,$00
         .byte '%','R'+$80,'D'+$80,'&','C'+$80,'F'+$80,'T'+$80,'X'+$80
         .byte $27,'Y'+$80,'G'+$80,'(','B'+$80,'H'+$80,'U'+$80,'V'+$80
         .byte ')','I'+$80,'J'+$80,'0','M'+$80,'K'+$80,'O'+$80,'N'+$80
-        .byte '+','P'+$80,'L'+$80,'-','>','[','@','<'
-        .byte $5C,'*',']',$93,$00,'=',$5E,'?'  ; shift+HOME = CLR
-        .byte '!',$5F,$00,'"',' ',$00,'Q'+$80,$83  ; shift+2=comillas; shift+RUN/STOP=LOAD+RUN
+        .byte $DB,'P'+$80,'L'+$80,$DD,'>','[',$BA,'<'  ; graficos de + - @
+        .byte $A9,$C0,']',$93,$00,'=',$DE,'?'  ; libra * flecha: graficos y pi; shift+HOME = CLR
+        .byte '!',$5F,$00,'"',$A0,$00,'Q'+$80,$83  ; shift+2=comillas; shift+SPC=$A0; shift+RUN/STOP=LOAD+RUN
 
 ; tabla CTRL. CTRL+1..8 colores, +9/0 inverso, CTRL+letra = codigo de
 ; control PETSCII (1..26), mas algunos simbolos. Valores tomados del
@@ -1061,20 +1063,23 @@ KEYTABT:
         .byte $12,$09,$0A,$92,$0D,$0B,$0F,$0E  ; 9 I J 0 M K O N
         .byte $00,$10,$0C,$00,$00,$1B,$00,$00  ; + P L - . : @ ,
         .byte $1C,$00,$1D,$00,$00,$1F,$1E,$00  ; libra * ; HOME - = flecha /
-        .byte $90,$00,$00,$05,$00,$00,$11,$00  ; 1 <- CTRL 2 SPC C= Q STOP
+        .byte $90,$06,$00,$05,$00,$00,$11,$00  ; 1 <- CTRL 2 SPC C= Q STOP
 
 ; tabla C= (Commodore). C=+letra = grafico izquierdo (PETSCII $A1..$BF),
-; C=+1..8 = colores claros, y los simbolos @ + libra emiten su grafico.
-; El resto no emite nada. Fuente: comportamiento publico (sta.c64.org).
+; C=+1..8 = colores claros, los simbolos @ + - * libra emiten su grafico,
+; y las demas teclas dan lo mismo que con SHIFT (fila 0, 9 0 . : , ; = /
+; flecha <- HOME SPC). Fuente: comportamiento publico (sta.c64.org) y, para
+; las teclas que no son letras ni cifras, el de la ROM original medido como
+; caja negra (tabla de la matriz completa, seccion 33 de CONTINUIDAD).
 KEYTABC:
-        .byte $00,$00,$00,$00,$00,$00,$00,$00  ; DEL RET csrLR F7 F1 F3 F5 csrUD
+        .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91  ; DEL RET csrLR F7 F1 F3 F5 csrUD
         .byte $96,$B3,$B0,$97,$AD,$AE,$B1,$00  ; 3 W A 4 Z S E -
         .byte $98,$B2,$AC,$99,$BC,$BB,$A3,$BD  ; 5 R D 6 C F T X
         .byte $9A,$B7,$A5,$9B,$BF,$B4,$B8,$BE  ; 7 Y G 8 B H U V
-        .byte $00,$A2,$B5,$00,$A7,$A1,$B9,$AA  ; 9 I J 0 M K O N
-        .byte $A6,$AF,$B6,$00,$00,$00,$A4,$00  ; + P L - . : @ ,
-        .byte $A8,$00,$00,$00,$00,$00,$00,$00  ; libra * ; HOME - = flecha /
-        .byte $81,$00,$00,$95,$00,$00,$AB,$00  ; 1 <- CTRL 2 SPC C= Q STOP
+        .byte ')',$A2,$B5,'0',$A7,$A1,$B9,$AA  ; 9 I J 0 M K O N
+        .byte $A6,$AF,$B6,$DC,'>','[',$A4,'<'  ; + P L - . : @ ,
+        .byte $A8,$DF,']',$93,$00,'=',$DE,'?'  ; libra * ; HOME - = flecha /
+        .byte $81,$5F,$00,$95,$A0,$00,$AB,$00  ; 1 <- CTRL 2 SPC C= Q STOP
 
 ; SHIFT+RUN/STOP: mete "LOAD" + CR + "RUN" + CR en el bufer de teclado,
 ; replicando el atajo del C64. El LOAD sin argumentos usa el dispositivo
@@ -4016,9 +4021,20 @@ tlee:   lda BUFPT
         lda TBUF,Y
         rts
 
-
-
-
+; Para la busqueda de DATA del BASIC (DATLOP/NOWLIN, READ): A = primer
+; caracter de la sentencia en (TXTPTR),Y saltando espacios, y X = A. El
+; fuente comparaba con el token DATA el byte de justo despues de ":", asi
+; que "READ A$: DATA X" daba ?OUT OF DATA; el C64 lo lee (comprobado en
+; VICE con la ROM original como caja negra). Ocupa el sitio de
+; LDA (TXTPTR),Y + TAX, asi que el BASIC no se mueve. Lo encontro
+; CrispStrobe en su fork (github.com/CrispStrobe/Pascuals-BASIC).
+BDATSP: lda (TXTPTR),Y
+        iny
+        cmp #' '
+        beq BDATSP
+        dey
+        tax
+        rts
 
 .org $FCE2
 

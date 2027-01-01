@@ -616,6 +616,20 @@ if C64:
          "\tJSR\tBCHKIN\t;[C64] CHKIN; con error, el mensaje\n")
     _rep("\tJSR\tCQOIN\t;GO WHERE COMMODORE CHECKS IN OPEN.\n",
          "\tJSR\tBCHKIN\t;[C64] CHKIN; con error, el mensaje\n")
+    # Delta C64: RND(0) toma la semilla de unos temporizadores. El fuente
+    # lee los de la VIA del PET ($E844, CQHTIM); en el C64 esa direccion es
+    # ROM del KERNAL y RND(0) daba siempre el mismo numero. El C64 da uno
+    # distinto en cada llamada (comprobado en VICE con la ROM original como
+    # caja negra: PRINT RND(0)=RND(0) da 0). Se apunta CQHTIM al temporizador
+    # A del CIA1 ($DC04): el codigo lee CQHTIM, +1, +4 y +5, es decir el
+    # temporizador A (libre, lo usa el IRQ) y el reloj TOD (decimas y
+    # segundos). Mismo tamano. Lo encontro CrispStrobe en su fork
+    # (github.com/CrispStrobe/Pascuals-BASIC).
+    _rep("CQHTIM = 59460", "CQHTIM = $DC04 ;[C64] CIA1: temporizador A y TOD")
+    # Delta C64: READ busca la sentencia DATA saltando los espacios tras ":"
+    # (BDATSP en kernal.s, en el sitio de LDA (TXTPTR),Y + TAX).
+    _rep("NOWLIN:\tLDADY\tTXTPTR\t;HOW IS IT?\n\tTAX\t\n",
+         "NOWLIN:\tJSR\tBDATSP\t;[C64] primer caracter sin espacios, en A y X\n")
     _rep("\tJSR\tCQCCHN\t;CLOSE IT.\n",
          "\tTXA\t;[C64] CLRCHN destruye X, que es el codigo de error\n"
          "\tPHA\t\n\tJSR\tCQCCHN\t;CLOSE IT.\n\tPLA\t\n\tTAX\t\n")

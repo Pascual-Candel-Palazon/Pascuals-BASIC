@@ -279,3 +279,18 @@ las comprobaciones de CHKIN/CHKOUT no aparecen en el listado de
 coincidencias. Los bytes iguales en la misma direccion pasan de 245 a 250
 (3,0 % a 3,1 %) porque el codigo tras OPEN se desplaza.
 
+## Repeticion tras READ, RND(0), teclado y graficos entre comillas (1 ene 2027)
+
+Antes (HEAD d75e3e7): propio vs C64 KERNAL Jaccard 0,023; 507 bytes (6,5 %)
+en coincidencias de 8 o mas; maximo 54. Despues: Jaccard 0,025; 556 bytes
+(7,1 %); maximo 54. VIC-20: 0,012 (240 bytes, maximo 26). DOS 1541: 0,005.
+
+La subida es solo de datos: las coincidencias de KEYTABS pasan de 24 a 36
+bytes y las de KEYTABC de 15 a 36 (en opcodes, 28 -> 34 y 15 -> 22). Son
+las tablas matriz -> PETSCII con SHIFT y con C=, y su contenido lo fija el
+comportamiento de cada tecla, medido como caja negra (seccion 33 de
+CONTINUIDAD); el orden lo fija la matriz del teclado. La tabla sin
+modificadores (KEYTAB) ya coincidia entera por lo mismo. Ninguna rutina
+nueva (BDATSP, KSC2P, la conversion de CHROUT, el editor) aparece en el
+listado de coincidencias.
+
