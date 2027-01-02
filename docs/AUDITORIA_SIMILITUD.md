@@ -306,3 +306,11 @@ volumen del SID. Es el patron de cualquier inicializacion de hardware, y
 los bytes no coinciden (el recuento de bytes no cambia). Los bytes iguales
 en la misma direccion bajan de 257 a 231 por el desplazamiento de codigo.
 
+## Repeticion tras la seccion 35 de CONTINUIDAD (2 ene 2027)
+
+Antes (HEAD fad6a19): Jaccard 0,025; 556 bytes (7,1 %); maximo 54; 14
+tramos de opcodes. Despues: Jaccard 0,025; 555 bytes (7,1 %); maximo 54;
+los mismos 14 tramos. Ni las subrutinas nuevas (ktsav, KLSSEC, BNOMBRE,
+BPINIT, KIOCHK, KDELRF) ni los cambios de CHROUT, LOAD, SAVE y STOP
+aparecen en el listado de coincidencias.
+

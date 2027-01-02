@@ -300,7 +300,14 @@ KSCROUT:
         beq @jinst
         cmp #$20
         bcs @ok1
-        jmp @done       ; otros controles: ignorar
+        cmp #$08        ; CHR$(8): SHIFT+C= no cambia el juego (657 bit 7)
+        beq @lock
+        eor #$09        ; CHR$(9): lo vuelve a permitir (A=0)
+        bne @jdn
+        .byte $2C       ; (BIT abs: salta el LDA)
+@lock:  lda #$80
+        sta $0291
+@jdn:   jmp @done       ; otros controles: ignorar
 @jhome: jmp @home
 @jinst: jmp @inst
 @ok1:
@@ -393,10 +400,7 @@ KSCROUT:
 @del:   lda KCOL
         beq @done       ; en columna 0 no hay nada que borrar
         dec KCOL
-        ldy KCOL
-        lda #$20
-        sta (KPNT),Y
-        bne @done       ; (Z=0 por el LDA)
+        jmp KDELRF      ; juntar el resto de la linea, como el C64
 @down:  clc
         lda KPNT
         adc #40
@@ -424,7 +428,8 @@ KSCROUT:
         dec KCOL
         bpl @done       ; (KCOL era >= 1)
 @cls:   jsr KCLS
-@done:  pla
+@done:
+KCHRDN: pla             ; (KCHRDN: salida comun de CHROUT a pantalla)
         tay
         pla
         tax
@@ -1156,13 +1161,12 @@ KUDTIM: inc KTIME+2
 ; vuelve con Z=1). No toca el CIA1 (issue #2).
 KSTOP:  lda $91
         cmp #$7F
-        rts
-
-; para el BASIC (ISCNTC, entre sentencias) y la espera de PRESS PLAY: si
-; STOP da Z=1 (C=1), BREAK y vuelta a READY por STOP del BASIC.
-BSTOPC: jsr $FFE1       ; por ISTOP (interceptable)
         bne @r
-        jmp STOP
+        php             ; pulsada: como el C64, canales por defecto y
+        jsr KCLRCHN     ; bufer de teclado vacio; vuelve con A=0, Z=1, C=1
+        lda #$00
+        sta KNDX
+        plp
 @r:     rts
 
 
@@ -1385,6 +1389,36 @@ KWARM:  ldx #$FF
         jsr KCINT       ; pantalla limpia, colores y teclado (como el C64)
         cli
         jmp READY       ; entrada en caliente del BASIC
+
+; para el BASIC (ISCNTC, entre sentencias) y la espera de PRESS PLAY: si
+; STOP da Z=1 (C=1), BREAK y vuelta a READY por STOP del BASIC.
+BSTOPC: jsr $FFE1       ; por ISTOP (interceptable)
+        bne @r
+        jmp STOP
+@r:     rts
+
+; DEL en CHROUT: el caracter y su color de cada columna pasan a la de su
+; izquierda desde el cursor hasta la 39, y la 39 queda en blanco con el
+; color actual (comportamiento del C64 medido como caja negra).
+KDELRF: jsr KSETCP      ; KCPTR = linea de color de KPNT
+        ldy KCOL
+@l:     cpy #39
+        bcs @e
+        iny
+        lda (KCPTR),Y
+        dey
+        sta (KCPTR),Y
+        iny
+        lda (KPNT),Y
+        dey
+        sta (KPNT),Y
+        iny
+        bne @l
+@e:     lda #$20
+        sta (KPNT),Y
+        lda KCOLOR
+        sta (KCPTR),Y
+        jmp KCHRDN
 
 ; CINT, rama PAL: X=1 y temporizador de jiffy de PAL ($4025) en el CIA1,
 ; como el C64 (medido como caja negra). IOINIT deja el de NTSC ($4295).
@@ -2359,9 +2393,13 @@ KLOAD:  sta KVERCK
         jmp tape_load       ; dispositivo 1 = cinta (devuelve clc/sec + X/Y o A)
 @notape:
         lda #$09            ; otros dispositivos no-serie: no soportados
+        .byte $2C           ; (BIT abs: salta la instruccion siguiente)
+@e8:    lda #$08            ; MISSING FILE NAME
         sec
         rts
-@ser:   lda #$00
+@ser:   ldx KFNLEN          ; por el bus hace falta nombre (el C64 da el
+        beq @e8             ; error 8; la cinta no lo necesita)
+        lda #$00
         sta KSTATUS
         jsr KSRCHMSG        ; "SEARCHING FOR <nombre>" si los mensajes ON
         ; 1) enviar el nombre por el canal de OPEN (secundaria $F0|SA)
@@ -2445,10 +2483,14 @@ KSAVE:  stx KLDPTR          ; fin+1
         cmp #$01
         beq @tape           ; dispositivo 1 = cinta
         lda #$09            ; otros dispositivos < 4: no soportado
+        .byte $2C           ; (BIT abs: salta la instruccion siguiente)
+@e8:    lda #$08            ; MISSING FILE NAME
         sec
         rts
 @tape:  jmp tape_save       ; KSAVPTR=inicio, KLDPTR=fin+1, nombre via SETNAM
-@ser:   lda #$00
+@ser:   ldx KFNLEN          ; por el bus hace falta nombre (error 8)
+        beq @e8
+        lda #$00
         sta KSTATUS
         ; 1) enviar el nombre (canal OPEN, secundaria $F0|SA)
         lda #$F1            ; SAVE usa el canal 1 (OPEN)

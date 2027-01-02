@@ -1816,14 +1816,9 @@ de la inicializacion de los CIA y el SID). Detalle en AUDITORIA_SIMILITUD.md.
 
 ### Lo que queda de la lista (medido, sin corregir)
 
-- LOAD"" y SAVE"" a disco: el C64 da ?MISSING FILE NAME (error 8); aqui
-  LOAD busca y SAVE graba. No hay sitio en las zonas de LOAD y SAVE.
-- CHROUT de DEL ($14) a mitad de linea: el C64 junta el resto de la linea;
-  aqui deja un espacio. Va en la zona del editor anterior a $E544, llena.
-- CHR$(8) y CHR$(9) no ponen 657 ($0291) a $80 / 0. El teclado ya respeta
-  el bit 7 de 657; falta que CHROUT lo escriba (misma zona, llena).
-- STOP pulsada: el C64 ademas vacia el bufer de teclado y llama a CLRCHN
-  (vuelve con A=0); aqui A=$7F.
+- ~~LOAD"" y SAVE"" a disco sin MISSING FILE NAME; DEL por CHROUT sin
+  juntar la linea; CHR$(8)/CHR$(9) sin efecto; STOP sin vaciar el bufer.~~
+  Resuelto en la seccion 35.
 - Valores de arranque de KOUNT/DELAY (651/652), KEYLOG (655/656, vector de
   decodificacion del teclado, que aqui no se usa), MSGFLG ($9D, $80 en
   modo directo) y LNMX ($D5, 39).
@@ -1835,4 +1830,51 @@ de la inicializacion de los CIA y el SID). Detalle en AUDITORIA_SIMILITUD.md.
 - Los valores por defecto de los vectores de $0314-$0333 y de $0300-$030B,
   y las direcciones de las rutinas matematicas del BASIC, no son las del
   C64 (los vectores apuntan a las rutinas propias, que funcionan igual).
+
+## 35. Espacio en el KERNAL y lo que faltaba de la seccion 34 (2 ene 2027)
+
+Primero, 61 bytes sin cambiar el comportamiento (commit aparte; suite,
+VICE y 1541 en verde antes de tocar nada mas):
+
+- Las salidas de IRQ de la lectura y la escritura de cinta (PLA/TAY/PLA/
+  TAX/PLA/RTI) saltan a la canonica $FEBC (KRTIX).
+- Subrutinas para lo que estaba repetido: ktsav (guardar CINV en la
+  lectura y la escritura de cinta), KLSSEC (LISTEN + secundaria de un
+  fichero, en CLOSE y CHKOUT), BNOMBRE (nombre de OPEN y LOAD/SAVE),
+  BPINIT (valores por defecto de OPEN y LOAD/SAVE) y KIOCHK (C=1 -> KIOERR;
+  OPEN, LOAD, SAVE, VERIFY).
+- BPARSE acaba en KDIRMSG en vez de llamarlo LOAD, SAVE y VERIFY.
+- Escritor de cinta: un final compartido, la caida directa en wstartbytes
+  y un CMP #0 que sobraba (TAX).
+- "SEARCHING" y "SEARCHING FOR " se imprimen como "SEARCHING" + " FOR ":
+  el texto en pantalla no cambia.
+- LOAD: un LDA KFA repetido.
+- CHROUT: RVS ON y RVS OFF, y minusculas y mayusculas, comparten la
+  escritura (BIT abs, $2C, para saltar el LDA). 10 bytes en la zona
+  anterior a $E544, que estaba llena.
+
+Con ese sitio, lo que quedaba de la seccion 34, medido como caja negra en
+el arnes y en VICE:
+
+1. **LOAD"" y SAVE"" por el bus** dan ?MISSING FILE NAME (error 8). La
+   cinta no necesita nombre y no cambia.
+2. **CHR$(8) y CHR$(9)** ponen 657 ($0291) a $80 y a 0. El teclado ya
+   respetaba su bit 7 (SHIFT+C= no cambia el juego). Va en CHROUT, en los
+   bytes de arriba.
+3. **DEL por CHROUT** a mitad de linea junta el resto de la linea (columnas
+   hasta la 39) con sus colores, y la 39 queda en blanco con el color
+   actual. CHROUT salta a KDELRF, fuera de la zona llena, y vuelve por
+   KCHRDN (su salida comun). Queda: la linea logica de 80 columnas no se
+   junta, solo la fisica de 40.
+4. **STOP con RUN/STOP** vacia el bufer de teclado, llama a CLRCHN y vuelve
+   con A=0 (Z=1, C=1), como el C64. BSTOPC pasa a la zona de $FCxx para
+   hacerle sitio.
+
+KERNAL libre: 18 bytes.
+
+Pruebas: 5 casos mas en `tests/test_conformidad.py`. Contra el commit
+anterior fallan los 5.
+
+Comparador ciego: Jaccard 0,025; 555 bytes (7,1 %); maximo 54; los mismos
+14 tramos de opcodes. Nada nuevo.
 

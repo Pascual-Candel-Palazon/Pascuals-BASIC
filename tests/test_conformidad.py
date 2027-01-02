@@ -10,6 +10,11 @@ serie medidos como caja negra (este arnes con la ROM original, y VICE):
 - CINT pone XMAX (649) a 10; con POKE 649,0 el teclado no mete nada.
 - RUN/STOP durante PRESS PLAY ON TAPE sale a READY (antes se colgaba).
 - OPEN a un dispositivo serie sin nombre no toca el bus.
+- STOP con RUN/STOP vacia el bufer de teclado y vuelve con A=0.
+- LOAD"",8 y SAVE"",8 dan ?MISSING FILE NAME.
+- CHR$(8) pone 657 a $80 y CHR$(9) a 0.
+- DEL por CHROUT junta el resto de la linea con sus colores; la columna 39
+  queda en blanco con el color actual.
 """
 import sys
 from arnes import Maquina
@@ -49,6 +54,10 @@ def main():
     m.subrutina(0xFFE1, 50000)
     ok &= caso("STOP con RUN/STOP: vuelve con Z=1 y STKEY=$7F",
                m.mpu.pc == 0xC000 and (m.mpu.p & 2) and m.mem[0x91] == 0x7F)
+    m.mem[0xC6] = 2
+    m.subrutina(0xFFE1, 50000)
+    ok &= caso("STOP con RUN/STOP: bufer vacio y A=0",
+               m.mem[0xC6] == 0 and m.mpu.a == 0)
     t.clear()
 
     # arranque en caliente por BRK y por RUN/STOP+RESTORE
@@ -117,6 +126,30 @@ def main():
     m.teclear(b'OPEN1,9:PRINTST\r', 30_000_000)
     ok &= caso("OPEN1,9 sin nombre: no toca el bus y ST=0",
                not bus and "0" in lineas(m))
+    # LOAD"" y SAVE"" por el bus
+    for orden in (b'LOAD"",8', b'SAVE"",8'):
+        m = Maquina()
+        m.teclear(orden + b'\r', 30_000_000)
+        ok &= caso('%s -> ?MISSING FILE NAME' % orden.decode(),
+                   "?MISSING FILE NAME  ERROR" in lineas(m))
+
+    # CHR$(8) / CHR$(9)
+    m = Maquina()
+    m.teclear(b'PRINTCHR$(8);:A=PEEK(657):PRINTCHR$(9);:PRINT"V";A;PEEK(657)\r',
+              40_000_000)
+    ok &= caso("CHR$(8) -> 657=128, CHR$(9) -> 657=0", "V 128  0" in lineas(m))
+
+    # DEL por CHROUT con colores
+    m = Maquina()
+    m.teclear(bytes([0x93]) + b'PRINT"' + bytes([0x1C]) + b'A' + bytes([0x1E])
+              + b'B' + bytes([0x1F]) + b'C' + bytes([0x9E]) + b'D' + bytes([0x05])
+              + b'E";CHR$(157);CHR$(157);CHR$(157);CHR$(20)\r', 40_000_000)
+    car = [m.mem[0x400 + 80 + i] for i in range(5)]
+    col = [m.mem[0xD800 + 80 + i] & 15 for i in range(4)]
+    ok &= caso("DEL junta la linea con sus colores",
+               car == [1, 3, 4, 5, 0x20] and col == [2, 6, 7, 1]
+               and m.mem[0x400 + 80 + 39] == 0x20
+               and m.mem[0xD800 + 80 + 39] & 15 == 1)
     sys.exit(0 if ok else 1)
 
 if __name__ == "__main__":
